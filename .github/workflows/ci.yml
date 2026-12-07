@@ -99,14 +99,18 @@ jobs:
         run: rustup toolchain install
       # pipx and npm are on the runner image. shellcheck is too, and
       # actionlint uses it to check the run scripts. The Node tools come from
-      # the lockfile in .github/tools, without install scripts.
+      # the lockfile in .github/tools, without install scripts. They install
+      # outside the checkout, so the lint tools never read the packages.
       - name: Install the lint tools
         run: |
           pipx install "typos==$TYPOS_VERSION"
           pipx install "actionlint-py==$ACTIONLINT_PY_VERSION"
           pipx install "zizmor==$ZIZMOR_VERSION"
-          npm ci --ignore-scripts --prefix .github/tools
-          echo "$GITHUB_WORKSPACE/.github/tools/node_modules/.bin" >> "$GITHUB_PATH"
+          tools="$RUNNER_TEMP/node-tools"
+          mkdir -p "$tools"
+          cp .github/tools/package.json .github/tools/package-lock.json "$tools/"
+          npm ci --ignore-scripts --prefix "$tools"
+          echo "$tools/node_modules/.bin" >> "$GITHUB_PATH"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
