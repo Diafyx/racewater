@@ -28,15 +28,14 @@ env:
   # Incremental builds only help when the same files change again.
   CARGO_INCREMENTAL: 0
   # The tools are built from crates.io with their locked dependencies, or
-  # installed from PyPI and npm, at these versions. Dependabot cannot see
-  # them: update them here by hand.
+  # installed from PyPI, at these versions. Dependabot cannot see them:
+  # update them here by hand. The Node tools are in .github/tools.
   NEXTEST_VERSION: 0.9.152
   LLVM_COV_VERSION: 0.9.4
   DENY_VERSION: 0.22.3
   TYPOS_VERSION: 1.53.0
   ACTIONLINT_PY_VERSION: 1.7.12.25
   ZIZMOR_VERSION: 1.33.1
-  MARKDOWNLINT_VERSION: 0.24.2
 
 jobs:
   # Decides which jobs run. Pull requests select jobs by changed paths (see
@@ -99,13 +98,15 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
       # pipx and npm are on the runner image. shellcheck is too, and
-      # actionlint uses it to check the run scripts.
+      # actionlint uses it to check the run scripts. The Node tools come from
+      # the lockfile in .github/tools, without install scripts.
       - name: Install the lint tools
         run: |
           pipx install "typos==$TYPOS_VERSION"
           pipx install "actionlint-py==$ACTIONLINT_PY_VERSION"
           pipx install "zizmor==$ZIZMOR_VERSION"
-          npm install --global "markdownlint-cli2@$MARKDOWNLINT_VERSION"
+          npm ci --ignore-scripts --prefix .github/tools
+          echo "$GITHUB_WORKSPACE/.github/tools/node_modules/.bin" >> "$GITHUB_PATH"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
