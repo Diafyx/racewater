@@ -1,0 +1,302 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      full:
+        description: Run every job, whatever the changed paths
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  # Incremental builds only help when the same files change again.
+  CARGO_INCREMENTAL: 0
+  # The tools are built from crates.io with their locked dependencies, or
+  # installed from PyPI and npm, at these versions. Dependabot cannot see
+  # them: update them here by hand.
+  NEXTEST_VERSION: 0.9.152
+  LLVM_COV_VERSION: 0.9.4
+  DENY_VERSION: 0.22.3
+  TYPOS_VERSION: 1.53.0
+  ACTIONLINT_PY_VERSION: 1.7.12.25
+  ZIZMOR_VERSION: 1.33.1
+  MARKDOWNLINT_VERSION: 0.24.2
+
+jobs:
+  # Decides which jobs run. Pull requests select jobs by changed paths (see
+  # .github/filters.yml and `cargo xtask ci-select`); every other event, and
+  # a pull request labelled ci:full, runs everything.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter lists the changed files; the labels step reads labels
+    outputs:
+      test: ${{ steps.select.outputs.test }}
+      coverage: ${{ steps.select.outputs.coverage }}
+      deny: ${{ steps.select.outputs.deny }}
+      allowed-skips: ${{ steps.select.outputs.allowed-skips }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/filters.yml
+      # Read the labels now rather than from the event payload, so adding
+      # ci:full and re-running the workflow takes effect.
+      - id: labels
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: echo "labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq 'map(.name) | join(",")')" >> "$GITHUB_OUTPUT"
+      # rustup is on every runner. With no name, it installs the toolchain
+      # that rust-toolchain.toml names, with its components.
+      - name: Install Rust
+        run: rustup toolchain install
+      - id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          MATCHED_GROUPS: ${{ steps.filter.outputs.changes || '[]' }}
+          LABELS: ${{ steps.labels.outputs.labels }}
+          FULL: ${{ inputs.full && 'true' || 'false' }}
+        run: |
+          groups=$(jq -r 'join(",")' <<< "$MATCHED_GROUPS")
+          args=(--event "$EVENT" --groups "$groups" --labels "$LABELS")
+          if [[ "$FULL" == true ]]; then args+=(--full); fi
+          cargo xtask ci-select "${args[@]}"
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install
+      # pipx and npm are on the runner image. shellcheck is too, and
+      # actionlint uses it to check the run scripts.
+      - name: Install the lint tools
+        run: |
+          pipx install "typos==$TYPOS_VERSION"
+          pipx install "actionlint-py==$ACTIONLINT_PY_VERSION"
+          pipx install "zizmor==$ZIZMOR_VERSION"
+          npm install --global "markdownlint-cli2@$MARKDOWNLINT_VERSION"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-lint-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      # zizmor's online audits use GH_TOKEN.
+      - run: cargo xtask lint
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # The tests on Linux, macOS and Windows with the toolchain that
+  # rust-toolchain.toml names, and on Linux with the minimum supported version
+  # (rust-version in Cargo.toml).
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.toolchain }})
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            toolchain: stable
+          - os: macos-latest
+            toolchain: stable
+          - os: windows-latest
+            toolchain: stable
+          - os: ubuntu-latest
+            toolchain: msrv
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install
+      - id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-nextest*
+          key: cargo-nextest-${{ runner.os }}-${{ env.NEXTEST_VERSION }}
+      - name: Install cargo-nextest
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "cargo-nextest@$NEXTEST_VERSION"
+      # After the tools, which build with the pinned toolchain. RUSTUP_TOOLCHAIN
+      # overrides rust-toolchain.toml for the steps that follow.
+      - name: Use the minimum supported Rust
+        if: matrix.toolchain == 'msrv'
+        run: |
+          msrv=$(cargo xtask msrv)
+          rustup toolchain install "$msrv" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-test-${{ runner.os }}-${{ matrix.toolchain }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: cargo xtask test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-${{ matrix.os }}-${{ matrix.toolchain }}
+          path: target/nextest/ci/junit.xml
+          retention-days: 7
+
+  # The 95% line gate for the product crates, and 100% of the changed lines.
+  coverage:
+    name: coverage
+    needs: changes
+    if: needs.changes.outputs.coverage == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install Rust
+        run: rustup toolchain install
+      - id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-nextest*
+            ~/.cargo/bin/cargo-llvm-cov*
+          key: cargo-coverage-tools-${{ runner.os }}-${{ env.NEXTEST_VERSION }}-${{ env.LLVM_COV_VERSION }}
+      - name: Install the cargo tools
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked "cargo-nextest@$NEXTEST_VERSION"
+          cargo install --locked "cargo-llvm-cov@$LLVM_COV_VERSION"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-coverage-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: cargo xtask coverage --compare "origin/$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: coverage-lcov
+          path: target/lcov.info
+          retention-days: 14
+
+  deny:
+    name: deny
+    needs: changes
+    if: needs.changes.outputs.deny == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install
+      - id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-deny*
+          key: cargo-deny-${{ runner.os }}-${{ env.DENY_VERSION }}
+      - name: Install cargo-deny
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "cargo-deny@$DENY_VERSION"
+      - run: cargo xtask deny
+
+  # Sets exactly one size/* label and fails a size/XXL pull request whose
+  # "Why is this PR large?" section is empty.
+  pr-size:
+    name: pr-size
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write # adds and removes the size/* label
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install Rust
+        run: rustup toolchain install
+      # Read the description now rather than from the event payload, so an
+      # edited description counts when the job is re-run.
+      - run: gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+      - id: size
+        run: cargo xtask pr-size --compare "origin/$BASE_REF" --body "$RUNNER_TEMP/pr-body.md"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+      # Tokens for pull requests from forks are read-only, so only label ours.
+      - name: Set the size label
+        if: >-
+          ${{ !cancelled() && steps.size.outputs.label != ''
+          && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          LABEL: ${{ steps.size.outputs.label }}
+        run: |
+          for old in $(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name | select(startswith("size/"))'); do
+            if [[ "$old" != "$LABEL" ]]; then
+              gh api --method DELETE "repos/$REPO/issues/$PR/labels/${old//\//%2F}" --silent
+            fi
+          done
+          gh api "repos/$REPO/issues/$PR/labels" --field "labels[]=$LABEL" --silent
+
+  # The single required check. It passes only if every job succeeded or was
+  # skipped because `changes` did not select it.
+  ci-gate:
+    name: ci-gate
+    if: always()
+    needs: [changes, lint, test, coverage, deny, pr-size]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}
+          allowed-skips: ${{ needs.changes.outputs.allowed-skips }}

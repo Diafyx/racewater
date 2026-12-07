@@ -1,59 +1,184 @@
 //! Repository tasks: `cargo xtask <command>`.
 //!
 //! CI runs these commands and nothing else, so a local run and CI always run
-//! the same checks. Each command is a list of steps; a step is one external
-//! program. The lists are plain data, so the tests check them without running
+//! the same checks. Most commands are a list of steps; a step is one program.
+//! The lists are plain data, so the tests check them without running
 //! anything.
 
+mod coverage;
+mod filters;
+mod pr_size;
+mod select;
+mod step;
+
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::process::{Command, ExitCode};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use coverage::LCOV_PATH;
+use select::{Trigger, list};
+use step::{CARGO, Step, XTASK, git, github_output};
 
 const USAGE: &str = "\
-Usage: cargo xtask <COMMAND>
+Usage: cargo xtask <COMMAND> [OPTIONS]
 
 Commands:
-  check     lint, test and coverage: everything CI runs on a pull request
-  lint      rustfmt, clippy, rustdoc and typos
-  test      the workspace tests, with cargo-nextest
-  coverage  the tests with coverage, and the coverage gate
-  help      print this message
+  check          lint, test, coverage and deny: what CI runs on a change to the code
+  lint           rustfmt, clippy, rustdoc, typos, actionlint, zizmor, markdownlint
+                 and check-filters
+  test           the workspace tests, with cargo-nextest
+  coverage       the tests with coverage, and the 95% line gate
+                   --compare <REF>  also require every changed line to run
+  deny           cargo-deny: licenses, advisories, bans and sources
+  msrv           print the minimum supported Rust version
+  help           print this message
+
+Used by the commands above and by CI:
+  check-filters  fail if a tracked file matches no group in .github/filters.yml
+  markdown       markdownlint on the tracked Markdown files
+  diff-coverage  --compare <REF>: fail if a changed line never ran in the tests
+  ci-select      --event <NAME> [--groups <A,B>] [--labels <A,B>] [--full]:
+                 the CI jobs to run
+  pr-size        --compare <REF> [--body <FILE>]: the pull request's size label
 ";
 
 /// Minimum line coverage of the product crates, in percent.
 const MIN_LINE_COVERAGE: &str = "95";
 
-/// Where `coverage` writes its report, for diff coverage in CI.
-const LCOV_PATH: &str = "target/lcov.info";
+/// The tracked Markdown files that are not generated.
+const MARKDOWN_PATHSPEC: &str = ":(attr:!linguist-generated)*.md";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Task {
     Check,
     Lint,
     Test,
-    Coverage,
+    Coverage {
+        compare: Option<String>,
+    },
+    Deny,
+    Msrv,
+    CheckFilters,
+    Markdown,
+    DiffCoverage {
+        compare: String,
+    },
+    CiSelect(Trigger),
+    PrSize {
+        compare: String,
+        body: Option<PathBuf>,
+    },
     Help,
+}
+
+/// The options after the command: `--name value`, `--name=value` or, for a
+/// switch, `--name`.
+struct Options {
+    values: BTreeMap<String, String>,
+    switches: Vec<String>,
+}
+
+impl Options {
+    fn parse(args: &[String], values: &[&str], switches: &[&str]) -> Result<Self, String> {
+        let mut options = Self {
+            values: BTreeMap::new(),
+            switches: Vec::new(),
+        };
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            let (name, inline) = match arg.split_once('=') {
+                Some((name, value)) => (name, Some(value.to_owned())),
+                None => (arg.as_str(), None),
+            };
+            let key = name.strip_prefix("--").unwrap_or_default();
+            if values.contains(&key) {
+                let value = match inline {
+                    Some(value) => value,
+                    None => args
+                        .next()
+                        .cloned()
+                        .ok_or_else(|| format!("`{name}` needs a value"))?,
+                };
+                if options.values.insert(key.to_owned(), value).is_some() {
+                    return Err(format!("`{name}` is given twice"));
+                }
+            } else if switches.contains(&key) && inline.is_none() {
+                options.switches.push(key.to_owned());
+            } else {
+                return Err(format!("unexpected argument `{arg}`"));
+            }
+        }
+        Ok(options)
+    }
+
+    fn take(&mut self, name: &str) -> Option<String> {
+        self.values.remove(name)
+    }
+
+    fn require(&mut self, name: &str) -> Result<String, String> {
+        self.take(name)
+            .ok_or_else(|| format!("`--{name}` is required"))
+    }
+
+    fn switch(&self, name: &str) -> bool {
+        self.switches.iter().any(|s| s == name)
+    }
 }
 
 impl Task {
     fn parse(args: &[OsString]) -> Result<Self, String> {
-        let first = match args {
-            [] => return Ok(Self::Help),
-            [one] => one.to_str().ok_or("the command is not valid UTF-8")?,
-            [_, extra, ..] => {
-                return Err(format!(
-                    "expected one command, got an extra argument `{}`",
-                    extra.to_string_lossy()
-                ));
-            }
+        let args: Vec<String> = args
+            .iter()
+            .map(|a| {
+                a.to_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| format!("`{}` is not valid UTF-8", a.to_string_lossy()))
+            })
+            .collect::<Result<_, _>>()?;
+        let Some((command, rest)) = args.split_first() else {
+            return Ok(Self::Help);
         };
-        match first {
-            "check" => Ok(Self::Check),
-            "lint" => Ok(Self::Lint),
-            "test" => Ok(Self::Test),
-            "coverage" => Ok(Self::Coverage),
-            "help" | "-h" | "--help" => Ok(Self::Help),
+        let none = |task: Self| Options::parse(rest, &[], &[]).map(|_| task);
+        match command.as_str() {
+            "check" => none(Self::Check),
+            "lint" => none(Self::Lint),
+            "test" => none(Self::Test),
+            "deny" => none(Self::Deny),
+            "msrv" => none(Self::Msrv),
+            "check-filters" => none(Self::CheckFilters),
+            "markdown" => none(Self::Markdown),
+            "help" | "-h" | "--help" => none(Self::Help),
+            "coverage" => {
+                let mut options = Options::parse(rest, &["compare"], &[])?;
+                Ok(Self::Coverage {
+                    compare: options.take("compare"),
+                })
+            }
+            "diff-coverage" => {
+                let mut options = Options::parse(rest, &["compare"], &[])?;
+                Ok(Self::DiffCoverage {
+                    compare: options.require("compare")?,
+                })
+            }
+            "ci-select" => {
+                let mut options = Options::parse(rest, &["event", "groups", "labels"], &["full"])?;
+                Ok(Self::CiSelect(Trigger {
+                    event: options.require("event")?,
+                    groups: list(&options.take("groups").unwrap_or_default()),
+                    labels: list(&options.take("labels").unwrap_or_default()),
+                    full: options.switch("full"),
+                }))
+            }
+            "pr-size" => {
+                let mut options = Options::parse(rest, &["compare", "body"], &[])?;
+                Ok(Self::PrSize {
+                    compare: options.require("compare")?,
+                    body: options.take("body").map(PathBuf::from),
+                })
+            }
             other => Err(format!("unknown command `{other}`")),
         }
     }
@@ -64,69 +189,43 @@ impl Task {
 struct Ctx {
     /// Running in CI: tests use the `ci` nextest profile.
     ci: bool,
+    /// `GH_TOKEN` is set: zizmor may use the GitHub API for its online audits.
+    github_token: bool,
 }
 
 impl Ctx {
     fn from_env() -> Self {
-        let ci = env::var_os("CI").is_some_and(|v| !v.is_empty() && v != "false");
-        Self { ci }
-    }
-}
-
-/// One external program to run.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Step {
-    program: &'static str,
-    args: Vec<&'static str>,
-    env: Vec<(&'static str, &'static str)>,
-    /// How to install the tool, shown when the step cannot run or fails.
-    install: Option<&'static str>,
-}
-
-impl Step {
-    fn new(program: &'static str, args: &[&'static str]) -> Self {
+        let set = |name: &str| env::var_os(name).is_some_and(|v| !v.is_empty() && v != "false");
         Self {
-            program,
-            args: args.to_vec(),
-            env: Vec::new(),
-            install: None,
+            ci: set("CI"),
+            github_token: set("GH_TOKEN"),
         }
     }
-
-    fn env(mut self, key: &'static str, value: &'static str) -> Self {
-        self.env.push((key, value));
-        self
-    }
-
-    fn install(mut self, how: &'static str) -> Self {
-        self.install = Some(how);
-        self
-    }
-
-    /// The command line as a person would type it.
-    fn display(&self) -> String {
-        let mut parts: Vec<String> = self.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
-        parts.push(self.program.to_owned());
-        parts.extend(self.args.iter().map(|a| (*a).to_owned()));
-        parts.join(" ")
-    }
 }
 
-fn steps(task: Task, ctx: Ctx) -> Vec<Step> {
+/// The steps of the commands that are lists of steps.
+fn steps(task: &Task, ctx: Ctx) -> Vec<Step> {
     match task {
-        Task::Help => Vec::new(),
-        Task::Lint => lint(),
+        Task::Lint => lint(ctx),
         Task::Test => test(ctx),
-        Task::Coverage => coverage(ctx),
-        Task::Check => [lint(), test(ctx), coverage(ctx)].concat(),
+        Task::Coverage { compare } => coverage(ctx, compare.as_deref()),
+        Task::Deny => deny(),
+        Task::Check => [lint(ctx), test(ctx), coverage(ctx, None), deny()].concat(),
+        _ => Vec::new(),
     }
 }
 
-fn lint() -> Vec<Step> {
+fn lint(ctx: Ctx) -> Vec<Step> {
+    let zizmor = if ctx.github_token {
+        Step::new("zizmor", &[".github"])
+    } else {
+        Step::new("zizmor", &["--offline", ".github"])
+    };
     vec![
-        Step::new("cargo", &["fmt", "--all", "--check"]),
+        Step::new(XTASK, &["check-filters"]),
+        Step::new(CARGO, &["fmt", "--all", "--check"]),
         Step::new(
-            "cargo",
+            CARGO,
             &[
                 "clippy",
                 "--workspace",
@@ -137,9 +236,12 @@ fn lint() -> Vec<Step> {
                 "warnings",
             ],
         ),
-        Step::new("cargo", &["doc", "--workspace", "--no-deps", "--locked"])
+        Step::new(CARGO, &["doc", "--workspace", "--no-deps", "--locked"])
             .env("RUSTDOCFLAGS", "-D warnings"),
         Step::new("typos", &[]).install("cargo install typos-cli --locked"),
+        Step::new("actionlint", &[]).install("pipx install actionlint-py"),
+        zizmor.install("cargo install zizmor --locked"),
+        Step::new(XTASK, &["markdown"]),
     ]
 }
 
@@ -152,16 +254,16 @@ fn with_profile(step: Step, ctx: Ctx) -> Step {
 }
 
 fn test(ctx: Ctx) -> Vec<Step> {
-    let step = Step::new("cargo", &["nextest", "run", "--workspace", "--locked"])
+    let step = Step::new(CARGO, &["nextest", "run", "--workspace", "--locked"])
         .install("cargo install cargo-nextest --locked");
     vec![with_profile(step, ctx)]
 }
 
 /// The gate covers the product crates. `xtask` is tested by `test`, but its
 /// job is to start other programs, which a coverage gate measures badly.
-fn coverage(ctx: Ctx) -> Vec<Step> {
+fn coverage(ctx: Ctx, compare: Option<&str>) -> Vec<Step> {
     let step = Step::new(
-        "cargo",
+        CARGO,
         &[
             "llvm-cov",
             "nextest",
@@ -177,34 +279,86 @@ fn coverage(ctx: Ctx) -> Vec<Step> {
         ],
     )
     .install("cargo install cargo-llvm-cov cargo-nextest --locked");
-    vec![with_profile(step, ctx)]
+    let mut steps = vec![with_profile(step, ctx)];
+    if let Some(compare) = compare {
+        steps.push(Step::new(XTASK, &["diff-coverage", "--compare"]).arg(compare));
+    }
+    steps
 }
 
-/// Runs one step. `cargo` is the cargo that runs xtask, so every step uses
-/// the pinned toolchain.
-fn run(step: &Step) -> Result<(), String> {
-    let program = match (step.program, env::var_os("CARGO")) {
-        ("cargo", Some(cargo)) => cargo,
-        (name, _) => OsString::from(name),
-    };
-    let hint = step
-        .install
-        .map_or_else(String::new, |how| format!(" If it is not installed: {how}"));
-    let status = Command::new(program)
-        .args(&step.args)
-        .envs(step.env.iter().copied())
-        .status()
-        .map_err(|e| format!("could not start `{}`: {e}.{hint}", step.program))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("`{}` failed ({status}).{hint}", step.display()))
+fn deny() -> Vec<Step> {
+    vec![
+        Step::new(CARGO, &["deny", "--locked", "check"])
+            .install("cargo install cargo-deny --locked"),
+    ]
+}
+
+/// Reads `rust-version` from the `[workspace.package]` table.
+fn rust_version(manifest: &str) -> Result<&str, String> {
+    let mut in_table = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_table = line == "[workspace.package]";
+        } else if in_table
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "rust-version"
+        {
+            return value
+                .trim()
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .ok_or_else(|| format!("cannot read rust-version `{}`", value.trim()));
+        }
     }
+    Err("no rust-version in [workspace.package] of Cargo.toml".to_owned())
+}
+
+/// `cargo xtask markdown`: markdownlint on the tracked Markdown files.
+fn markdown() -> Result<String, String> {
+    let listed = git(&["ls-files", "-z", "--", MARKDOWN_PATHSPEC])?;
+    let files: Vec<&str> = listed.split('\0').filter(|f| !f.is_empty()).collect();
+    if files.is_empty() {
+        return Ok("markdown: no Markdown files".to_owned());
+    }
+    let mut step =
+        Step::new("markdownlint-cli2", &[]).install("npm install --global markdownlint-cli2");
+    for file in &files {
+        step = step.arg(*file);
+    }
+    step.run()?;
+    Ok(format!("markdown: {} files pass", files.len()))
+}
+
+fn ci_select(trigger: &Trigger) -> Result<String, String> {
+    let text = select::render(&select::select(trigger)?);
+    github_output(&text)?;
+    Ok(text.trim_end().to_owned())
 }
 
 fn say(message: &str) {
     // Nothing useful can be done if stderr is closed.
     let _ = writeln!(io::stderr().lock(), "{message}");
+}
+
+fn print(text: &str) -> ExitCode {
+    match writeln!(io::stdout().lock(), "{text}") {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+/// Runs a command that is written in Rust rather than as steps.
+fn finish(result: Result<String, String>) -> ExitCode {
+    match result {
+        Ok(message) => {
+            say(&message);
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            say(&format!("error: {error}"));
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -216,15 +370,32 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if task == Task::Help {
-        return match io::stdout().lock().write_all(USAGE.as_bytes()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(_) => ExitCode::FAILURE,
-        };
+    // Paths in the commands are relative to the workspace root.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap_or_else(|| Path::new("."));
+    if let Err(e) = env::set_current_dir(root) {
+        say(&format!("error: could not enter {}: {e}", root.display()));
+        return ExitCode::FAILURE;
     }
-    for step in steps(task, Ctx::from_env()) {
+    match &task {
+        Task::Help => return print(USAGE.trim_end()),
+        Task::Msrv => {
+            return match rust_version(include_str!("../../Cargo.toml")) {
+                Ok(version) => print(version),
+                Err(error) => finish(Err(error)),
+            };
+        }
+        Task::CheckFilters => return finish(filters::check()),
+        Task::Markdown => return finish(markdown()),
+        Task::DiffCoverage { compare } => return finish(coverage::check(compare)),
+        Task::CiSelect(trigger) => return finish(ci_select(trigger)),
+        Task::PrSize { compare, body } => return finish(pr_size::check(compare, body.as_deref())),
+        Task::Check | Task::Lint | Task::Test | Task::Coverage { .. } | Task::Deny => {}
+    }
+    for step in steps(&task, Ctx::from_env()) {
         say(&format!("$ {}", step.display()));
-        if let Err(error) = run(&step) {
+        if let Err(error) = step.run() {
             say(&format!("error: {error}"));
             return ExitCode::FAILURE;
         }
@@ -234,15 +405,30 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ctx, LCOV_PATH, MIN_LINE_COVERAGE, Step, Task, coverage, lint, run, steps, test};
+    use super::{
+        Ctx, LCOV_PATH, MIN_LINE_COVERAGE, Step, Task, Trigger, coverage, deny, lint, list,
+        rust_version, steps, test,
+    };
+    use crate::step::XTASK;
     use std::ffi::OsString;
+    use std::path::PathBuf;
 
-    const LOCAL: Ctx = Ctx { ci: false };
-    const CI: Ctx = Ctx { ci: true };
+    const LOCAL: Ctx = Ctx {
+        ci: false,
+        github_token: false,
+    };
+    const CI: Ctx = Ctx {
+        ci: true,
+        github_token: true,
+    };
 
     fn parse(args: &[&str]) -> Result<Task, String> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         Task::parse(&args)
+    }
+
+    fn lines(steps: &[Step]) -> Vec<String> {
+        steps.iter().map(Step::display).collect()
     }
 
     #[test]
@@ -250,7 +436,11 @@ mod tests {
         assert_eq!(parse(&["check"]), Ok(Task::Check));
         assert_eq!(parse(&["lint"]), Ok(Task::Lint));
         assert_eq!(parse(&["test"]), Ok(Task::Test));
-        assert_eq!(parse(&["coverage"]), Ok(Task::Coverage));
+        assert_eq!(parse(&["deny"]), Ok(Task::Deny));
+        assert_eq!(parse(&["msrv"]), Ok(Task::Msrv));
+        assert_eq!(parse(&["check-filters"]), Ok(Task::CheckFilters));
+        assert_eq!(parse(&["markdown"]), Ok(Task::Markdown));
+        assert_eq!(parse(&["coverage"]), Ok(Task::Coverage { compare: None }));
         let helps: [&[&str]; 4] = [&[], &["help"], &["-h"], &["--help"]];
         for help in helps {
             assert_eq!(parse(help), Ok(Task::Help));
@@ -258,23 +448,81 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_and_extra_arguments() {
-        assert_eq!(parse(&["deploy"]), Err("unknown command `deploy`".into()));
-        assert!(parse(&["lint", "now"]).unwrap_err().contains("`now`"));
+    fn parses_options() {
+        let compare = Some("origin/main".to_owned());
+        assert_eq!(
+            parse(&["coverage", "--compare", "origin/main"]),
+            Ok(Task::Coverage {
+                compare: compare.clone()
+            })
+        );
+        assert_eq!(
+            parse(&["coverage", "--compare=origin/main"]),
+            Ok(Task::Coverage { compare })
+        );
+        assert_eq!(
+            parse(&["diff-coverage", "--compare", "main"]),
+            Ok(Task::DiffCoverage {
+                compare: "main".into()
+            })
+        );
+        assert_eq!(
+            parse(&["pr-size", "--compare", "main", "--body", "b.md"]),
+            Ok(Task::PrSize {
+                compare: "main".into(),
+                body: Some(PathBuf::from("b.md"))
+            })
+        );
+        assert_eq!(
+            parse(&["ci-select", "--event", "push", "--groups", "", "--full"]),
+            Ok(Task::CiSelect(Trigger {
+                event: "push".into(),
+                groups: list(""),
+                labels: list(""),
+                full: true,
+            }))
+        );
+    }
+
+    #[test]
+    fn rejects_bad_arguments() {
+        let cases: [(&[&str], &str); 8] = [
+            (&["deploy"], "unknown command `deploy`"),
+            (&["lint", "now"], "unexpected argument `now`"),
+            (&["coverage", "--compare"], "`--compare` needs a value"),
+            (&["coverage", "--full"], "unexpected argument `--full`"),
+            (
+                &["ci-select", "--full=yes", "--event", "x"],
+                "unexpected argument `--full=yes`",
+            ),
+            (&["ci-select"], "`--event` is required"),
+            (&["diff-coverage"], "`--compare` is required"),
+            (
+                &["pr-size", "--compare", "a", "--compare", "b"],
+                "`--compare` is given twice",
+            ),
+        ];
+        for (args, error) in cases {
+            assert_eq!(parse(args), Err(error.to_owned()), "{args:?}");
+        }
     }
 
     #[test]
     fn lint_denies_warnings_everywhere() {
-        let lines: Vec<String> = lint().iter().map(Step::display).collect();
         assert_eq!(
-            lines,
+            lines(&lint(LOCAL)),
             [
+                "xtask check-filters",
                 "cargo fmt --all --check",
                 "cargo clippy --workspace --all-targets --locked -- -D warnings",
                 "RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps --locked",
                 "typos",
+                "actionlint",
+                "zizmor --offline .github",
+                "xtask markdown",
             ]
         );
+        assert!(lines(&lint(CI)).contains(&"zizmor .github".to_owned()));
     }
 
     #[test]
@@ -282,70 +530,55 @@ mod tests {
         assert_eq!(test(LOCAL)[0].env, Vec::<(&str, &str)>::new());
         assert_eq!(test(CI)[0].env, [("NEXTEST_PROFILE", "ci")]);
         assert_eq!(
-            test(LOCAL)[0].display(),
-            "cargo nextest run --workspace --locked"
+            lines(&test(LOCAL)),
+            ["cargo nextest run --workspace --locked"]
         );
     }
 
     #[test]
     fn coverage_gates_the_product_crates() {
-        let step = &coverage(LOCAL)[0];
-        assert!(step.args.windows(2).any(|w| w == ["--exclude", "xtask"]));
-        assert!(
-            step.args
-                .windows(2)
-                .any(|w| w == ["--fail-under-lines", MIN_LINE_COVERAGE])
-        );
-        assert!(
-            step.args
-                .windows(2)
-                .any(|w| w == ["--output-path", LCOV_PATH])
-        );
-        assert_eq!(coverage(CI)[0].env, [("NEXTEST_PROFILE", "ci")]);
+        let step = &coverage(LOCAL, None)[0];
+        let has = |pair: [&str; 2]| step.args.windows(2).any(|w| w == pair);
+        assert!(has(["--exclude", "xtask"]));
+        assert!(has(["--fail-under-lines", MIN_LINE_COVERAGE]));
+        assert!(has(["--output-path", LCOV_PATH]));
+        assert_eq!(coverage(CI, None)[0].env, [("NEXTEST_PROFILE", "ci")]);
+        assert_eq!(coverage(LOCAL, None).len(), 1);
     }
 
     #[test]
-    fn check_is_lint_then_test_then_coverage() {
-        let expected = [lint(), test(CI), coverage(CI)].concat();
-        assert_eq!(steps(Task::Check, CI), expected);
-        assert_eq!(steps(Task::Help, CI), Vec::<Step>::new());
+    fn coverage_with_compare_checks_the_changed_lines() {
+        let steps = coverage(LOCAL, Some("origin/main"));
+        assert_eq!(
+            lines(&steps[1..]),
+            ["xtask diff-coverage --compare origin/main"]
+        );
+    }
+
+    #[test]
+    fn check_runs_every_gate() {
+        let expected = [lint(CI), test(CI), coverage(CI, None), deny()].concat();
+        assert_eq!(steps(&Task::Check, CI), expected);
+        assert_eq!(lines(&deny()), ["cargo deny --locked check"]);
+        assert_eq!(steps(&Task::Help, CI), Vec::<Step>::new());
     }
 
     #[test]
     fn every_external_tool_says_how_to_install_it() {
-        for step in steps(Task::Check, LOCAL) {
-            let is_cargo_builtin =
-                step.program == "cargo" && ["fmt", "clippy", "doc"].contains(&step.args[0]);
-            assert_eq!(
-                step.install.is_none(),
-                is_cargo_builtin,
-                "{}",
-                step.display()
-            );
+        for step in steps(&Task::Check, LOCAL) {
+            let builtin = step.program == XTASK
+                || (step.program == "cargo"
+                    && ["fmt", "clippy", "doc"].contains(&step.args[0].as_str()));
+            assert_eq!(step.install.is_none(), builtin, "{}", step.display());
         }
     }
 
     #[test]
-    fn run_succeeds_and_fails_with_the_program() {
-        assert_eq!(run(&Step::new("cargo", &["--version"])), Ok(()));
-
-        let failing = Step::new("cargo", &["no-such-subcommand-xtask"]).install("nothing");
-        let error = run(&failing).unwrap_err();
-        assert!(error.contains("cargo no-such-subcommand-xtask"), "{error}");
-        assert!(error.contains("If it is not installed: nothing"), "{error}");
-    }
-
-    #[test]
-    fn run_explains_a_missing_program() {
-        let missing = Step::new("no-such-program-xtask", &[]).install("install it");
-        let error = run(&missing).unwrap_err();
-        assert!(
-            error.starts_with("could not start `no-such-program-xtask`"),
-            "{error}"
-        );
-        assert!(
-            error.ends_with("If it is not installed: install it"),
-            "{error}"
-        );
+    fn reads_the_workspace_rust_version() {
+        let manifest = "[package]\nrust-version = \"1.0\"\n\n[workspace.package]\nedition = \"2024\"\nrust-version = \"1.95\"\n";
+        assert_eq!(rust_version(manifest), Ok("1.95"));
+        assert!(rust_version("[workspace.package]\nrust-version = 1.95\n").is_err());
+        assert!(rust_version("[package]\nrust-version = \"1.95\"\n").is_err());
+        assert!(rust_version(include_str!("../../Cargo.toml")).is_ok());
     }
 }

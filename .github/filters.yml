@@ -1,0 +1,35 @@
+# Path filter groups for the `changes` job in ci.yml (dorny/paths-filter).
+#
+# Every tracked file must match at least one group: `cargo xtask
+# check-filters` fails otherwise. xtask/src/select.rs maps groups to jobs.
+# `ci` and `build` are shared inputs and select every job.
+#
+# Patterns are single-quoted globs that use only `*`, `?` and `**` (as a
+# whole path segment), so xtask reads them the same way as paths-filter.
+
+ci:
+  - '.github/**'
+  - 'xtask/**'
+  - '.cargo/**'
+  - '.config/**'
+build:
+  - 'Cargo.toml'
+  - 'Cargo.lock'
+  - 'rust-toolchain.toml'
+  - 'clippy.toml'
+  - 'rustfmt.toml'
+  - 'deny.toml'
+  - '.gitattributes'
+rust:
+  # The crates, with their own Cargo.toml files.
+  - 'crates/**'
+docs:
+  - '**/*.md'
+  - 'docs/**'
+  - '.markdownlint.jsonc'
+repo:
+  # Repository housekeeping. Changes here run only `lint` and the gate.
+  - 'LICENSE'
+  - '.gitignore'
+  - '.editorconfig'
+  - '_typos.toml'

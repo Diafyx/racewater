@@ -1,0 +1,6 @@
+// markdownlint rules for the Markdown files. `cargo xtask markdown` runs it.
+{
+  "default": true,
+  // Prose is not wrapped at a fixed width.
+  "MD013": false
+}
