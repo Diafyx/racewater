@@ -1,0 +1,32 @@
+# What the dependency graph may contain. `cargo xtask deny` checks it, and
+# the `deny` CI job runs that on every change to the crates or the build.
+
+[graph]
+all-features = true
+
+[advisories]
+# Every advisory is an error, including unmaintained crates anywhere in the
+# graph and yanked versions.
+unmaintained = "all"
+yanked = "deny"
+
+[licenses]
+# Licenses that allow distribution under Apache-2.0. A new dependency with
+# another license fails until a pull request adds it here.
+allow = ["Apache-2.0", "MIT"]
+confidence-threshold = 0.93
+unused-allowed-license = "allow"
+
+[licenses.private]
+# Crates with `publish = false`, such as xtask, are never distributed.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies inside the workspace have no version requirement.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

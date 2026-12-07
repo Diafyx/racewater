@@ -5,3 +5,4 @@
 
 # Generated files: hidden in diffs and left out of the pull request size count.
 Cargo.lock linguist-generated=true -diff
+.github/tools/package-lock.json linguist-generated=true -diff
