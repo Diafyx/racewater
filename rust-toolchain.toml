@@ -1,0 +1,6 @@
+# The toolchain for development and CI. The minimum supported Rust version is
+# `rust-version` in Cargo.toml; CI tests it in a leg of its own.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy", "llvm-tools"]
+profile = "minimal"
