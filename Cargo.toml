@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+authors = ["The racewater Authors"]
+repository = "https://github.com/Diafyx/racewater"
+keywords = ["flink", "stream-processing", "sql", "streaming", "dataflow"]
+categories = ["database-implementations", "command-line-utilities"]
+
+# CI turns every warning into an error (`-D warnings`), so these levels stay
+# at `warn` and local work is never blocked halfway through an edit.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "warn"
+private_intra_doc_links = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
