@@ -94,6 +94,15 @@ impl Step {
 
     /// Runs the step, writes `input` to it, and returns what it printed.
     pub(crate) fn output(&self, input: &str) -> Result<String, String> {
+        match self.capture(input)? {
+            (true, stdout) => Ok(stdout),
+            (false, _) => Err(format!("`{}` failed.", self.display())),
+        }
+    }
+
+    /// Like `output`, but a program that fails is not an error: returns
+    /// whether it succeeded, with what it printed.
+    pub(crate) fn capture(&self, input: &str) -> Result<(bool, String), String> {
         let mut child = self
             .command()?
             .stdin(Stdio::piped())
@@ -116,11 +125,9 @@ impl Step {
             .join()
             .map_err(|_| format!("writing to `{}` panicked", self.display()))?
             .map_err(|e| format!("could not write to `{}`: {e}", self.display()))?;
-        if !out.status.success() {
-            return Err(format!("`{}` failed ({}).", self.display(), out.status));
-        }
-        String::from_utf8(out.stdout)
-            .map_err(|_| format!("`{}` printed text that is not UTF-8", self.display()))
+        let stdout = String::from_utf8(out.stdout)
+            .map_err(|_| format!("`{}` printed text that is not UTF-8", self.display()))?;
+        Ok((out.status.success(), stdout))
     }
 }
 
@@ -137,7 +144,17 @@ pub(crate) fn git_with_input(args: &[&str], input: &str) -> Result<String, Strin
 /// Appends `text` to the file in `$GITHUB_OUTPUT`, when it is set, so later
 /// steps of the CI job can read it.
 pub(crate) fn github_output(text: &str) -> Result<(), String> {
-    let Some(path) = env::var_os("GITHUB_OUTPUT") else {
+    append_to_env_file("GITHUB_OUTPUT", text)
+}
+
+/// Appends `text` to the file in `$GITHUB_STEP_SUMMARY`, when it is set, so
+/// it shows on the CI job's summary page.
+pub(crate) fn github_summary(text: &str) -> Result<(), String> {
+    append_to_env_file("GITHUB_STEP_SUMMARY", text)
+}
+
+fn append_to_env_file(variable: &str, text: &str) -> Result<(), String> {
+    let Some(path) = env::var_os(variable) else {
         return Ok(());
     };
     OpenOptions::new()
@@ -145,7 +162,7 @@ pub(crate) fn github_output(text: &str) -> Result<(), String> {
         .create(true)
         .open(&path)
         .and_then(|mut file| file.write_all(text.as_bytes()))
-        .map_err(|e| format!("could not write to $GITHUB_OUTPUT: {e}"))
+        .map_err(|e| format!("could not write to ${variable}: {e}"))
 }
 
 #[cfg(test)]
@@ -187,5 +204,9 @@ mod tests {
         let version = Step::new(CARGO, &["--version"]).output("").unwrap();
         assert!(version.starts_with("cargo "), "{version}");
         assert!(git(&["no-such-git-command"]).is_err());
+        let (ok, _) = Step::new("git", &["no-such-git-command"])
+            .capture("")
+            .unwrap();
+        assert!(!ok);
     }
 }

@@ -7,6 +7,8 @@
 
 mod coverage;
 mod filters;
+mod hygiene;
+mod json;
 mod pr_size;
 mod select;
 mod step;
@@ -43,6 +45,8 @@ Used by the commands above and by CI:
   ci-select      --event <NAME> [--groups <A,B>] [--labels <A,B>] [--full]:
                  the CI jobs to run
   pr-size        --compare <REF> [--body <FILE>]: the pull request's size label
+  pr-hygiene     [--pr <NUMBER>]: check a pull request against the pull request
+                 rules (needs `gh`; in CI the number comes from the event)
 ";
 
 /// Minimum line coverage of the product crates, in percent.
@@ -70,6 +74,9 @@ enum Task {
     PrSize {
         compare: String,
         body: Option<PathBuf>,
+    },
+    PrHygiene {
+        pr: Option<u64>,
     },
     Help,
 }
@@ -178,6 +185,17 @@ impl Task {
                     compare: options.require("compare")?,
                     body: options.take("body").map(PathBuf::from),
                 })
+            }
+            "pr-hygiene" => {
+                let mut options = Options::parse(rest, &["pr"], &[])?;
+                let pr = options
+                    .take("pr")
+                    .map(|n| {
+                        n.parse()
+                            .map_err(|_| format!("`--pr` must be a number, got `{n}`"))
+                    })
+                    .transpose()?;
+                Ok(Self::PrHygiene { pr })
             }
             other => Err(format!("unknown command `{other}`")),
         }
@@ -391,6 +409,7 @@ fn main() -> ExitCode {
         Task::DiffCoverage { compare } => return finish(coverage::check(compare)),
         Task::CiSelect(trigger) => return finish(ci_select(trigger)),
         Task::PrSize { compare, body } => return finish(pr_size::check(compare, body.as_deref())),
+        Task::PrHygiene { pr } => return finish(hygiene::run(*pr)),
         Task::Check | Task::Lint | Task::Test | Task::Coverage { .. } | Task::Deny => {}
     }
     for step in steps(&task, Ctx::from_env()) {
@@ -485,8 +504,17 @@ mod tests {
     }
 
     #[test]
+    fn parses_pr_hygiene() {
+        assert_eq!(parse(&["pr-hygiene"]), Ok(Task::PrHygiene { pr: None }));
+        assert_eq!(
+            parse(&["pr-hygiene", "--pr", "12"]),
+            Ok(Task::PrHygiene { pr: Some(12) })
+        );
+    }
+
+    #[test]
     fn rejects_bad_arguments() {
-        let cases: [(&[&str], &str); 8] = [
+        let cases: [(&[&str], &str); 10] = [
             (&["deploy"], "unknown command `deploy`"),
             (&["lint", "now"], "unexpected argument `now`"),
             (&["coverage", "--compare"], "`--compare` needs a value"),
@@ -497,6 +525,11 @@ mod tests {
             ),
             (&["ci-select"], "`--event` is required"),
             (&["diff-coverage"], "`--compare` is required"),
+            (
+                &["pr-hygiene", "--pr", "x"],
+                "`--pr` must be a number, got `x`",
+            ),
+            (&["pr-hygiene", "12"], "unexpected argument `12`"),
             (
                 &["pr-size", "--compare", "a", "--compare", "b"],
                 "`--compare` is given twice",
