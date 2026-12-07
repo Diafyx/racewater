@@ -29,8 +29,8 @@ Usage: cargo xtask <COMMAND> [OPTIONS]
 
 Commands:
   check          lint, test, coverage and deny: what CI runs on a change to the code
-  lint           rustfmt, clippy, rustdoc, typos, actionlint, zizmor, markdownlint
-                 and check-filters
+  lint           rustfmt, clippy, rustdoc, typos, actionlint, zizmor, markdownlint,
+                 check-filters, and the issue forms against GitHub's schemas
   test           the workspace tests, with cargo-nextest
   coverage       the tests with coverage, and the 95% line gate
                    --compare <REF>  also require every changed line to run
@@ -51,6 +51,21 @@ Used by the commands above and by CI:
 
 /// Minimum line coverage of the product crates, in percent.
 const MIN_LINE_COVERAGE: &str = "95";
+
+/// The issue forms, which `lint` checks against GitHub's schema. A test
+/// keeps this list equal to the files in the folder.
+const ISSUE_FORMS: [&str; 4] = [
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/ISSUE_TEMPLATE/feature_request.yml",
+    ".github/ISSUE_TEMPLATE/task.yml",
+    ".github/ISSUE_TEMPLATE/umbrella.yml",
+];
+
+/// The issue chooser settings, which have a schema of their own.
+const ISSUE_CONFIG: &str = ".github/ISSUE_TEMPLATE/config.yml";
+
+const CHECK_JSONSCHEMA: &str = "check-jsonschema";
+const CHECK_JSONSCHEMA_INSTALL: &str = "pipx install check-jsonschema";
 
 /// The tracked Markdown files that are not generated.
 const MARKDOWN_PATHSPEC: &str = ":(attr:!linguist-generated)*.md";
@@ -260,6 +275,21 @@ fn lint(ctx: Ctx) -> Vec<Step> {
         Step::new("actionlint", &[]).install("pipx install actionlint-py"),
         zizmor.install("cargo install zizmor --locked"),
         Step::new(XTASK, &["markdown"]),
+        Step::new(
+            CHECK_JSONSCHEMA,
+            &["--builtin-schema", "vendor.github-issue-forms"],
+        )
+        .args(&ISSUE_FORMS)
+        .install(CHECK_JSONSCHEMA_INSTALL),
+        Step::new(
+            CHECK_JSONSCHEMA,
+            &[
+                "--builtin-schema",
+                "vendor.github-issue-config",
+                ISSUE_CONFIG,
+            ],
+        )
+        .install(CHECK_JSONSCHEMA_INSTALL),
     ]
 }
 
@@ -425,11 +455,13 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        Ctx, LCOV_PATH, MIN_LINE_COVERAGE, Step, Task, Trigger, coverage, deny, lint, list,
-        rust_version, steps, test,
+        Ctx, ISSUE_CONFIG, ISSUE_FORMS, LCOV_PATH, MIN_LINE_COVERAGE, Step, Task, Trigger,
+        coverage, deny, lint, list, rust_version, steps, test,
     };
     use crate::step::XTASK;
     use std::ffi::OsString;
+    use std::fs;
+    use std::path::Path;
     use std::path::PathBuf;
 
     const LOCAL: Ctx = Ctx {
@@ -541,6 +573,21 @@ mod tests {
     }
 
     #[test]
+    fn every_issue_form_is_checked() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/ISSUE_TEMPLATE");
+        let mut found: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| {
+                let name = entry.unwrap().file_name();
+                format!(".github/ISSUE_TEMPLATE/{}", name.to_string_lossy())
+            })
+            .filter(|path| path != ISSUE_CONFIG)
+            .collect();
+        found.sort();
+        assert_eq!(found, ISSUE_FORMS);
+    }
+
+    #[test]
     fn lint_denies_warnings_everywhere() {
         assert_eq!(
             lines(&lint(LOCAL)),
@@ -553,6 +600,12 @@ mod tests {
                 "actionlint",
                 "zizmor --offline .github",
                 "xtask markdown",
+                concat!(
+                    "check-jsonschema --builtin-schema vendor.github-issue-forms",
+                    " .github/ISSUE_TEMPLATE/bug_report.yml .github/ISSUE_TEMPLATE/feature_request.yml",
+                    " .github/ISSUE_TEMPLATE/task.yml .github/ISSUE_TEMPLATE/umbrella.yml",
+                ),
+                "check-jsonschema --builtin-schema vendor.github-issue-config .github/ISSUE_TEMPLATE/config.yml",
             ]
         );
         assert!(lines(&lint(CI)).contains(&"zizmor .github".to_owned()));

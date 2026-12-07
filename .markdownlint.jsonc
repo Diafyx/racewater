@@ -2,5 +2,8 @@
 {
   "default": true,
   // Prose is not wrapped at a fixed width.
-  "MD013": false
+  "MD013": false,
+  // The pull request template starts with a comment and level-3 headings,
+  // because GitHub shows it inside the pull request page.
+  "MD041": false
 }
