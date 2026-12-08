@@ -60,7 +60,8 @@ supports, without changing the jobs.
 | v1.0.0 | Real Flink SQL jobs run unchanged, and benchmarks are published with everything needed to repeat them |
 
 Progress is tracked in the
-[milestones](https://github.com/Diafyx/racewater/milestones).
+[milestones](https://github.com/Diafyx/racewater/milestones). The design and
+the decisions behind it are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Contributing
 
