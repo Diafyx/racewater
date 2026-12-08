@@ -12,6 +12,8 @@ ci:
   - 'xtask/**'
   - '.cargo/**'
   - '.config/**'
+  - 'release-please-config.json'
+  - '.release-please-manifest.json'
 build:
   - 'Cargo.toml'
   - 'Cargo.lock'
