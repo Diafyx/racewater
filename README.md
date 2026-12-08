@@ -1,0 +1,85 @@
+# racewater
+
+[![CI](https://github.com/Diafyx/racewater/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Diafyx/racewater/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+racewater is a stream processing engine written in Rust that aims to run
+existing [Apache Flink](https://flink.apache.org/) SQL jobs unchanged. You give
+it the same SQL file you give Flink, with the same tables, connectors and
+settings, and it runs the job without a JVM.
+
+> [!WARNING]
+> racewater is at a very early stage. Nothing runs yet, and there is no
+> release. The repository holds the project setup while the first milestone is
+> built. Do not use it for real work.
+
+## The compatibility promise
+
+racewater targets Flink 2.3 SQL. For every query it gets, it does one of two
+things:
+
+- **Accept** it, and produce the same results Flink would produce.
+- **Reject** it when the job is planned, before any data is read, and say
+  which part it does not support.
+
+It never runs a query in a way that could give a different answer. The
+expected results come from running the same queries on real Flink, so the
+promise is tested, not assumed.
+
+## Where it fits
+
+[Sail](https://github.com/lakehq/sail) showed that a Rust engine can run
+existing Apache Spark code: you point the Spark client at Sail instead of
+Spark, and the code stays the same. We know of no engine that does this for
+Flink SQL:
+
+- Native accelerators such as
+  [StreamFusion](https://github.com/datafusion-contrib/StreamFusion),
+  [Iron Vector](https://irontools.dev/product/iron-vector/) and the Flink
+  support in [Apache Gluten](https://github.com/apache/gluten) speed up parts
+  of a job inside a Flink cluster. You still run Flink and the JVM.
+- Rust stream engines such as
+  [Arroyo](https://github.com/ArroyoSystems/arroyo) and
+  [RisingWave](https://github.com/risingwavelabs/risingwave) have their own SQL.
+  Moving a Flink job to them means changing its SQL.
+
+racewater is meant to replace the Flink cluster itself, for the SQL it
+supports, without changing the jobs.
+
+## Roadmap
+
+| Milestone | Goal |
+| --- | --- |
+| v0.1.0 | Run `datagen`, filter, project and `print` with results that match Flink, and a first `check` command that says whether a job is supported |
+| v0.2.0 | Record expected results from real Flink in CI and compare them automatically |
+| v0.3.0 | Event time: watermarks and window aggregates |
+| v0.4.0 | Changelogs: unbounded `GROUP BY`, joins, Top-N, deduplication, upsert sinks |
+| v0.5.0 | Fault tolerance: state, checkpoints, recovery, exactly-once Kafka |
+| v0.6.0 | Scale out across many cores and machines |
+| v0.7.0 | Drop-in surface: the SQL Gateway REST API, Flink configuration keys, Avro and Debezium formats |
+| v1.0.0 | Real Flink SQL jobs run unchanged, and benchmarks are published with everything needed to repeat them |
+
+Progress is tracked in the
+[milestones](https://github.com/Diafyx/racewater/milestones).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how work flows through the
+repository. Everyone taking part follows the
+[Code of Conduct](CODE_OF_CONDUCT.md). Ask questions in
+[Discussions](https://github.com/Diafyx/racewater/discussions).
+
+## Security
+
+Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+racewater is licensed under the [Apache License, Version 2.0](LICENSE).
+Copyright The racewater Authors; see [NOTICE](NOTICE).
+
+Apache, Apache Flink, Flink, Apache Spark, Spark and Apache Gluten are either
+registered trademarks or trademarks of The Apache Software Foundation in the
+United States and/or other countries. No endorsement by The Apache Software
+Foundation is implied by the use of these marks. racewater is not an Apache
+project. Other names are trademarks of their owners.

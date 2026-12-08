@@ -37,6 +37,7 @@ env:
   ACTIONLINT_PY_VERSION: 1.7.12.25
   ZIZMOR_VERSION: 1.33.1
   CHECK_JSONSCHEMA_VERSION: 0.40.0
+  LYCHEE_VERSION: 0.24.2
 
 jobs:
   # Decides which jobs run. Pull requests select jobs by changed paths (see
@@ -93,9 +94,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # The whole history, so that the link check can find the files this
+      # pull request changes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Install Rust
         run: rustup toolchain install
       # pipx and npm are on the runner image. shellcheck is too, and
@@ -108,6 +112,7 @@ jobs:
           pipx install "actionlint-py==$ACTIONLINT_PY_VERSION"
           pipx install "zizmor==$ZIZMOR_VERSION"
           pipx install "check-jsonschema==$CHECK_JSONSCHEMA_VERSION"
+          pipx install "lychee-bin==$LYCHEE_VERSION"
           tools="$RUNNER_TEMP/node-tools"
           mkdir -p "$tools"
           cp .github/tools/package.json .github/tools/package-lock.json "$tools/"
@@ -125,6 +130,14 @@ jobs:
       - run: cargo xtask lint
         env:
           GH_TOKEN: ${{ github.token }}
+      # The external links in the Markdown files this pull request changes.
+      # lychee uses GITHUB_TOKEN for github.com links, to avoid rate limits.
+      - name: Check external links
+        if: github.event_name == 'pull_request'
+        run: cargo xtask links --compare "origin/$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          GITHUB_TOKEN: ${{ github.token }}
 
   # The tests on Linux, macOS and Windows with the toolchain that
   # rust-toolchain.toml names, and on Linux with the minimum supported version
