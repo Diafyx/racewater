@@ -36,6 +36,7 @@ env:
   TYPOS_VERSION: 1.53.0
   ACTIONLINT_PY_VERSION: 1.7.12.25
   ZIZMOR_VERSION: 1.33.1
+  CHECK_JSONSCHEMA_VERSION: 0.40.0
 
 jobs:
   # Decides which jobs run. Pull requests select jobs by changed paths (see
@@ -106,6 +107,7 @@ jobs:
           pipx install "typos==$TYPOS_VERSION"
           pipx install "actionlint-py==$ACTIONLINT_PY_VERSION"
           pipx install "zizmor==$ZIZMOR_VERSION"
+          pipx install "check-jsonschema==$CHECK_JSONSCHEMA_VERSION"
           tools="$RUNNER_TEMP/node-tools"
           mkdir -p "$tools"
           cp .github/tools/package.json .github/tools/package-lock.json "$tools/"

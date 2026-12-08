@@ -34,11 +34,12 @@ const TYPE_LABELS: [(&str, &[&str]); 9] = [
 /// A title scope that is not an area: dependency updates.
 const DEPS_SCOPE: &str = "deps";
 
-/// The headings of the pull request template.
-const HEADINGS: [&str; 7] = [
+/// The headings of `.github/PULL_REQUEST_TEMPLATE.md`, in order.
+pub(crate) const HEADINGS: [&str; 8] = [
     "### What changes were proposed in this pull request?",
     "### Why are the changes needed?",
     "### Does this PR introduce _any_ user-facing change?",
+    "### Does this PR change Flink compatibility?",
     "### How was this patch tested?",
     "### Does this PR potentially affect any of the following?",
     "### Why is this PR large?",
@@ -756,6 +757,16 @@ mod tests {
         assert_eq!(linked_issues(text), [4, 5, 6, 12]);
         assert_eq!(linked_issues("Closes #4 and closes #4"), [4]);
         assert_eq!(linked_issues("closes:"), Vec::<u64>::new());
+    }
+
+    #[test]
+    fn template_headings_are_the_checked_headings() {
+        let template = include_str!("../../.github/PULL_REQUEST_TEMPLATE.md");
+        let headings: Vec<&str> = template
+            .lines()
+            .filter(|line| line.starts_with('#'))
+            .collect();
+        assert_eq!(headings, HEADINGS);
     }
 
     #[test]

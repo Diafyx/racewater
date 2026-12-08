@@ -1,0 +1,98 @@
+name: Bug report
+description: Something does not work as documented, or racewater gives a different result than Apache Flink
+title: "[Bug] "
+labels: ["type/bug", "status/triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Please search existing issues first.
+        Security problems must NOT be reported here: use "Report a vulnerability"
+        on the Security tab.
+  - type: checkboxes
+    id: search
+    attributes:
+      label: Search before asking
+      options:
+        - label: I searched the existing issues and found nothing similar.
+          required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: sql
+    attributes:
+      label: Flink SQL that shows the problem
+      description: The smallest set of statements that shows it, with the table definitions. It is rendered as SQL.
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Result from Flink and from racewater
+      description: If the results differ, the rows or changelog (+I, -U, +U, -D) from each. Otherwise write "N/A".
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: racewater version
+      placeholder: "0.1.0 (from `racewater --version`)"
+    validations:
+      required: true
+  - type: input
+    id: flink-version
+    attributes:
+      label: Apache Flink version compared against
+      description: The Flink version that gave the expected result, or "N/A".
+      placeholder: "2.3.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - SQL parsing or planning
+        - Functions
+        - Runtime, time and watermarks
+        - State and checkpoints
+        - Connectors and formats
+        - Command line
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      value: |
+        - OS:
+        - How racewater was installed:
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or error
+      description: Full error text or log output. It is rendered as code.
+      render: text
+  - type: checkboxes
+    id: pr
+    attributes:
+      label: Are you willing to submit a PR?
+      options:
+        - label: Yes, I am willing to submit a PR.
+  - type: checkboxes
+    id: coc
+    attributes:
+      label: Code of Conduct
+      options:
+        - label: I agree to follow this project's Code of Conduct.
+          required: true

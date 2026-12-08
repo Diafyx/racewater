@@ -1,0 +1,46 @@
+name: Umbrella
+description: A larger piece of work, split into task issues
+title: "[Umbrella] "
+labels: ["umbrella", "status/triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        An umbrella tracks its tasks as sub-issues. After creating it, add each
+        task issue under "Sub-issues". It closes when every sub-issue is closed.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What the whole piece of work delivers, in two or three sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      value: |
+        In scope:
+        - The sub-issues of this umbrella
+        Out of scope:
+        -
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ] Every sub-issue is closed
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes and links
+  - type: markdown
+    attributes:
+      value: |
+        **Definition of Done**: acceptance criteria met; tests added and coverage
+        gates passing; docs updated where behaviour changed; CI updated if a
+        component, folder, tool or supported version was added.
