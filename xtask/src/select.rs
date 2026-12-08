@@ -4,6 +4,10 @@
 //! A pull request runs the jobs that its changed paths select (the groups of
 //! `.github/filters.yml`). Every other event, a change to a shared group and a
 //! pull request labelled `ci:full` run every job.
+//!
+//! The tests run on macOS only in full runs: every event but a pull request,
+//! and a pull request labelled `ci:full`. GitHub's macOS machines are scarce,
+//! and a pull request should not wait for one. Linux on ARM runs every time.
 
 use std::collections::BTreeSet;
 
@@ -29,6 +33,18 @@ const ALWAYS: [&str; 1] = ["lint"];
 const PR_ONLY: [&str; 1] = ["pr-size"];
 
 const FULL_LABEL: &str = "ci:full";
+
+/// The test legs on every run: the runner and the toolchain, `stable` for
+/// the one in `rust-toolchain.toml` and `msrv` for `rust-version`.
+const TEST_LEGS: [(&str, &str); 4] = [
+    ("ubuntu-latest", "stable"),
+    ("ubuntu-24.04-arm", "stable"),
+    ("windows-latest", "stable"),
+    ("ubuntu-latest", "msrv"),
+];
+
+/// The test leg of full runs only.
+const MACOS_LEG: (&str, &str) = ("macos-latest", "stable");
 
 /// What started the workflow, as `ci-select` reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,13 +82,31 @@ pub(crate) fn select(trigger: &Trigger) -> Result<Vec<(&'static str, bool)>, Str
     Ok(selected)
 }
 
+/// The runners and toolchains of the `test` job.
+pub(crate) fn test_legs(trigger: &Trigger) -> Vec<(&'static str, &'static str)> {
+    let full =
+        trigger.full || trigger.event != "pull_request" || trigger.labels.contains(FULL_LABEL);
+    let mut legs = TEST_LEGS.to_vec();
+    if full {
+        legs.insert(2, MACOS_LEG);
+    }
+    legs
+}
+
 /// The selection as GitHub Actions step outputs: `<job>=true|false` lines,
-/// then `allowed-skips=` with the jobs that do not run.
-pub(crate) fn render(selected: &[(&str, bool)]) -> String {
+/// `test-matrix=` with the test legs as JSON for `fromJSON`, then
+/// `allowed-skips=` with the jobs that do not run.
+pub(crate) fn render(selected: &[(&str, bool)], legs: &[(&str, &str)]) -> String {
     let mut lines: Vec<String> = selected
         .iter()
         .map(|(job, run)| format!("{job}={run}"))
         .collect();
+    // The names are constants with no characters that JSON must escape.
+    let legs: Vec<String> = legs
+        .iter()
+        .map(|(os, toolchain)| format!(r#"{{"os":"{os}","toolchain":"{toolchain}"}}"#))
+        .collect();
+    lines.push(format!("test-matrix=[{}]", legs.join(",")));
     let skips: Vec<&str> = selected
         .iter()
         .filter(|(_, run)| !run)
@@ -94,7 +128,7 @@ pub(crate) fn list(text: &str) -> BTreeSet<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{GROUPS, Trigger, list, render, select};
+    use super::{GROUPS, Trigger, list, render, select, test_legs};
     use crate::filters::parse;
 
     fn trigger(event: &str, groups: &str, labels: &str) -> Trigger {
@@ -161,13 +195,63 @@ mod tests {
 
     #[test]
     fn skipped_jobs_are_the_allowed_skips() {
-        let selected = select(&trigger("push", "", "")).unwrap();
+        let push = trigger("push", "", "");
         assert_eq!(
-            render(&selected),
-            "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\nallowed-skips=pr-size\n"
+            render(&select(&push).unwrap(), &[("macos-latest", "stable")]),
+            concat!(
+                "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\n",
+                r#"test-matrix=[{"os":"macos-latest","toolchain":"stable"}]"#,
+                "\nallowed-skips=pr-size\n",
+            )
         );
-        let selected = select(&trigger("pull_request", "docs", "")).unwrap();
-        assert!(render(&selected).ends_with("allowed-skips=test,coverage,deny\n"));
+        let docs = trigger("pull_request", "docs", "");
+        let text = render(&select(&docs).unwrap(), &test_legs(&docs));
+        assert!(text.ends_with("allowed-skips=test,coverage,deny\n"));
+    }
+
+    fn oses(trigger: &Trigger) -> Vec<&'static str> {
+        test_legs(trigger).into_iter().map(|(os, _)| os).collect()
+    }
+
+    #[test]
+    fn pull_requests_test_without_macos() {
+        let linux_arm_windows = [
+            "ubuntu-latest",
+            "ubuntu-24.04-arm",
+            "windows-latest",
+            "ubuntu-latest",
+        ];
+        assert_eq!(
+            oses(&trigger("pull_request", "rust", "")),
+            linux_arm_windows
+        );
+        // A change to CI runs every job, but still not on macOS.
+        assert_eq!(oses(&trigger("pull_request", "ci", "")), linux_arm_windows);
+        assert_eq!(
+            test_legs(&trigger("pull_request", "rust", ""))[3],
+            ("ubuntu-latest", "msrv")
+        );
+    }
+
+    #[test]
+    fn full_runs_also_test_on_macos() {
+        let with_macos = [
+            "ubuntu-latest",
+            "ubuntu-24.04-arm",
+            "macos-latest",
+            "windows-latest",
+            "ubuntu-latest",
+        ];
+        for event in ["push", "schedule", "workflow_dispatch"] {
+            assert_eq!(oses(&trigger(event, "", "")), with_macos, "{event}");
+        }
+        assert_eq!(
+            oses(&trigger("pull_request", "docs", "ci:full")),
+            with_macos
+        );
+        let mut full = trigger("pull_request", "docs", "");
+        full.full = true;
+        assert_eq!(oses(&full), with_macos);
     }
 
     #[test]

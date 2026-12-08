@@ -452,7 +452,7 @@ fn links(compare: Option<&str>) -> Result<String, String> {
 }
 
 fn ci_select(trigger: &Trigger) -> Result<String, String> {
-    let text = select::render(&select::select(trigger)?);
+    let text = select::render(&select::select(trigger)?, &select::test_legs(trigger));
     github_output(&text)?;
     Ok(text.trim_end().to_owned())
 }

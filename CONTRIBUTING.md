@@ -82,7 +82,10 @@ versions if a local result differs from CI.
 
 - Tests live next to the code they test, in `#[cfg(test)]` modules, or in a
   crate's `tests/` folder.
-- Tests run on Linux, macOS and Windows.
+- Every pull request runs the tests on Linux (x86_64 and ARM) and Windows,
+  and on Linux with the minimum supported Rust version. macOS runs on every
+  push to `main`, every night, and on pull requests labelled `ci:full`,
+  because GitHub's macOS machines are scarce.
 - A bug fix comes with a test that fails without the fix.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
@@ -164,8 +167,8 @@ marked `linguist-generated` in `.gitattributes`, and sets one label:
 
 `.github/filters.yml` sorts the changed files into groups, and only the jobs
 those groups need run. `lint` always runs. Changes to `.github/`, `xtask/` or
-the build files run everything, and so does the `ci:full` label (re-run the
-workflow after adding it). A guard fails if any tracked file matches no group,
+the build files run every job, though not on macOS. The `ci:full` label runs
+every job on macOS too (re-run the workflow after adding it). A guard fails if any tracked file matches no group,
 and the single required check, `ci-gate`, passes only if every selected job
 passed.
 

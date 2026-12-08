@@ -37,8 +37,7 @@ These are added by the milestone that first needs them:
 macOS runs less often because GitHub's macOS machines are scarce: a pull
 request should not wait for one. Linux on ARM keeps the ARM coverage on every
 pull request, which matters for concurrent code, since ARM reorders memory
-operations more freely than x86_64. Until the bootstrap issue that moves CI to
-this setup is done, pull requests also run on macOS.
+operations more freely than x86_64.
 
 Lifting `unsafe_code = "forbid"` for a crate needs an ADR that says why and
 how the unsafe code is tested.
