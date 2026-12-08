@@ -23,8 +23,10 @@ build:
   - 'deny.toml'
   - '.gitattributes'
 rust:
-  # The crates, with their own Cargo.toml files.
+  # The crates, with their own Cargo.toml files, and the compatibility
+  # samples and tools, which their tests read.
   - 'crates/**'
+  - 'compat/**'
 docs:
   - '**/*.md'
   - 'docs/**'

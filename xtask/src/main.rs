@@ -324,14 +324,22 @@ fn lint(ctx: Ctx) -> Vec<Step> {
     ]
 }
 
-/// Every crate but xtask, which is never published. `cargo package` also
-/// builds each crate from its packaged files. It refuses uncommitted changes,
-/// so the release workflow checks exactly what is tagged.
+/// The workspace members that are tools, not product: never published and
+/// outside the coverage gate.
+const TOOL_CRATES: [&str; 2] = ["xtask", "syntax-probe"];
+
+/// `--exclude` for each tool crate.
+fn exclude_tools() -> Vec<&'static str> {
+    TOOL_CRATES.iter().flat_map(|c| ["--exclude", c]).collect()
+}
+
+/// Every product crate. `cargo package` also builds each crate from its
+/// packaged files. It refuses uncommitted changes, so the release workflow
+/// checks exactly what is tagged.
 fn package() -> Vec<Step> {
-    vec![Step::new(
-        CARGO,
-        &["package", "--locked", "--workspace", "--exclude", "xtask"],
-    )]
+    let mut args = vec!["package", "--locked", "--workspace"];
+    args.extend(exclude_tools());
+    vec![Step::new(CARGO, &args)]
 }
 
 fn with_profile(step: Step, ctx: Ctx) -> Step {
@@ -348,26 +356,22 @@ fn test(ctx: Ctx) -> Vec<Step> {
     vec![with_profile(step, ctx)]
 }
 
-/// The gate covers the product crates. `xtask` is tested by `test`, but its
-/// job is to start other programs, which a coverage gate measures badly.
+/// The gate covers the product crates. The tool crates are tested by `test`,
+/// but they start other programs or rewrite files, which a coverage gate
+/// measures badly.
 fn coverage(ctx: Ctx, compare: Option<&str>) -> Vec<Step> {
-    let step = Step::new(
-        CARGO,
-        &[
-            "llvm-cov",
-            "nextest",
-            "--workspace",
-            "--exclude",
-            "xtask",
-            "--locked",
-            "--lcov",
-            "--output-path",
-            LCOV_PATH,
-            "--fail-under-lines",
-            MIN_LINE_COVERAGE,
-        ],
-    )
-    .install("cargo install cargo-llvm-cov cargo-nextest --locked");
+    let mut args = vec!["llvm-cov", "nextest", "--workspace"];
+    args.extend(exclude_tools());
+    args.extend([
+        "--locked",
+        "--lcov",
+        "--output-path",
+        LCOV_PATH,
+        "--fail-under-lines",
+        MIN_LINE_COVERAGE,
+    ]);
+    let step =
+        Step::new(CARGO, &args).install("cargo install cargo-llvm-cov cargo-nextest --locked");
     let mut steps = vec![with_profile(step, ctx)];
     if let Some(compare) = compare {
         steps.push(Step::new(XTASK, &["diff-coverage", "--compare"]).arg(compare));
@@ -741,10 +745,10 @@ mod tests {
     }
 
     #[test]
-    fn package_leaves_out_xtask() {
+    fn package_leaves_out_the_tools() {
         assert_eq!(
             lines(&package()),
-            ["cargo package --locked --workspace --exclude xtask"]
+            ["cargo package --locked --workspace --exclude xtask --exclude syntax-probe"]
         );
     }
 
@@ -779,7 +783,10 @@ mod tests {
                 "add {name} to the Cargo.lock jsonpath in release-please-config.json"
             );
         }
-        let mut manifests = vec![root.join("xtask/Cargo.toml")];
+        let mut manifests = vec![
+            root.join("xtask/Cargo.toml"),
+            root.join("compat/syntax-probe/Cargo.toml"),
+        ];
         for entry in fs::read_dir(root.join("crates")).unwrap() {
             manifests.push(entry.unwrap().path().join("Cargo.toml"));
         }
@@ -824,6 +831,7 @@ mod tests {
         let step = &coverage(LOCAL, None)[0];
         let has = |pair: [&str; 2]| step.args.windows(2).any(|w| w == pair);
         assert!(has(["--exclude", "xtask"]));
+        assert!(has(["--exclude", "syntax-probe"]));
         assert!(has(["--fail-under-lines", MIN_LINE_COVERAGE]));
         assert!(has(["--output-path", LCOV_PATH]));
         assert_eq!(coverage(CI, None)[0].env, [("NEXTEST_PROFILE", "ci")]);
