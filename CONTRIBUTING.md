@@ -88,6 +88,11 @@ versions if a local result differs from CI.
   push to `main`, every night, and on pull requests labelled `ci:full`,
   because GitHub's macOS machines are scarce.
 - A bug fix comes with a test that fails without the fix.
+- `compat/syntax/` holds Flink SQL samples, each following a page of the
+  Flink 2.3 docs. `compat/syntax-probe` parses them with sqlparser-rs and
+  writes `compat/syntax/COVERAGE.md`, and its test fails when that file is
+  out of date. After adding a sample or upgrading sqlparser-rs, run
+  `RACEWATER_BLESS=1 cargo test -p syntax-probe` and commit the new file.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.

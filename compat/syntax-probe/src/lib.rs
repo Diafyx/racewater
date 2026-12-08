@@ -251,7 +251,7 @@ pub fn report(samples: &[Sample], outcomes: &[Vec<Outcome>], sqlparser_version: 
         };
         let generic_error = match &row[0] {
             Outcome::Fails(e) => cell(e),
-            _ => String::new(),
+            _ => "none".to_owned(),
         };
         let _ = writeln!(
             md,

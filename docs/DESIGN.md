@@ -13,6 +13,7 @@ with a new ADR.
 | [0004](adr/0004-async-remote-first-state.md) | The state API is async, and state is designed to live in remote storage |
 | [0005](adr/0005-simulation-ready-runtime.md) | Time, randomness, network and disk go through one layer, so the engine can run in a deterministic simulator |
 | [0006](adr/0006-quality-bars.md) | The quality bars every change must pass |
+| [0007](adr/0007-flink-dialect-on-sqlparser-rs.md) | Parse Flink SQL with a Flink dialect on sqlparser-rs, adding what is missing upstream, and convert to our own syntax tree |
 
 ## 1. Goal
 
@@ -119,6 +120,8 @@ Flink version and move to the next on purpose, never by accident.
 
 ### 5.2 Parser
 
+[ADR 0007](adr/0007-flink-dialect-on-sqlparser-rs.md).
+
 - Start from [sqlparser-rs](https://github.com/apache/datafusion-sqlparser-rs),
   the parser DataFusion uses, with a Flink dialect.
 - Flink syntax we must handle: `WATERMARK FOR`, `METADATA` columns, `WITH`
@@ -126,8 +129,8 @@ Flink version and move to the next on purpose, never by accident.
   `/*+ OPTIONS(...) */` hints.
 - Send changes to sqlparser-rs where they fit, and keep a thin fork only if
   we must.
-- The first task of v0.1.0 measures how much of this sqlparser-rs already
-  parses.
+- [compat/syntax/COVERAGE.md](../compat/syntax/COVERAGE.md) shows how much
+  of this sqlparser-rs parses today. The probe that writes it runs in CI.
 
 ### 5.3 Changelog
 
