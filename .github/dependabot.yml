@@ -1,0 +1,77 @@
+# Weekly dependency updates. Minor and patch updates are grouped per
+# ecosystem; each major update gets its own pull request.
+#
+# New versions wait 7 days before Dependabot proposes them, so a bad release
+# is usually yanked before it reaches us. Security updates do not wait.
+#
+# The commit prefixes and labels pass pr-hygiene, which checks the title and
+# labels of Dependabot's pull requests too: `ci(deps)` with `type/ci` and
+# `area/ci`, and `build(deps)` with `type/build` and `area/build`. Dependabot
+# adds the colon after the prefix. The tools that ci.yml and release.yml install by
+# version are not visible to Dependabot; update those by hand.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "ci(deps)"
+    labels:
+      - "dependencies"
+      - "type/ci"
+      - "area/ci"
+
+  # The Node tools of the lint job (markdownlint-cli2), in their lockfile.
+  - package-ecosystem: "npm"
+    directory: "/.github/tools"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      lint-tools:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "ci(deps)"
+    labels:
+      - "dependencies"
+      - "type/ci"
+      - "area/ci"
+
+  # Cargo.lock for the whole workspace.
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      cargo:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "build(deps)"
+    labels:
+      - "dependencies"
+      - "type/build"
+      - "area/build"
+
+  # The pinned toolchain in rust-toolchain.toml. A new toolchain often brings
+  # new clippy lints, so its pull request is where they get fixed.
+  - package-ecosystem: "rust-toolchain"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "build(deps)"
+    labels:
+      - "dependencies"
+      - "type/build"
+      - "area/build"

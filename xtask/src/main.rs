@@ -31,7 +31,7 @@ Commands:
   check          lint, test, coverage and deny: what CI runs on a change to the code
   lint           rustfmt, clippy, rustdoc, typos, actionlint, zizmor, markdownlint,
                  the links in the Markdown files, check-filters, and the issue
-                 forms against GitHub's schemas
+                 forms and the Dependabot settings against their schemas
   test           the workspace tests, with cargo-nextest
   coverage       the tests with coverage, and the 95% line gate
                    --compare <REF>  also require every changed line to run
@@ -70,6 +70,9 @@ const ISSUE_FORMS: [&str; 4] = [
 
 /// The issue chooser settings, which have a schema of their own.
 const ISSUE_CONFIG: &str = ".github/ISSUE_TEMPLATE/config.yml";
+
+/// Dependabot's settings, which `lint` also checks against their schema.
+const DEPENDABOT_CONFIG: &str = ".github/dependabot.yml";
 
 const CHECK_JSONSCHEMA: &str = "check-jsonschema";
 const CHECK_JSONSCHEMA_INSTALL: &str = "pipx install check-jsonschema";
@@ -311,6 +314,11 @@ fn lint(ctx: Ctx) -> Vec<Step> {
                 "vendor.github-issue-config",
                 ISSUE_CONFIG,
             ],
+        )
+        .install(CHECK_JSONSCHEMA_INSTALL),
+        Step::new(
+            CHECK_JSONSCHEMA,
+            &["--builtin-schema", "vendor.dependabot", DEPENDABOT_CONFIG],
         )
         .install(CHECK_JSONSCHEMA_INSTALL),
     ]
@@ -710,6 +718,7 @@ mod tests {
                     " .github/ISSUE_TEMPLATE/task.yml .github/ISSUE_TEMPLATE/umbrella.yml",
                 ),
                 "check-jsonschema --builtin-schema vendor.github-issue-config .github/ISSUE_TEMPLATE/config.yml",
+                "check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml",
             ]
         );
         assert!(lines(&lint(CI)).contains(&"zizmor .github".to_owned()));

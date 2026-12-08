@@ -62,7 +62,7 @@ versions if a local result differs from CI.
 | Command | What it runs |
 | --- | --- |
 | `cargo xtask check` | Lint, tests, coverage and cargo-deny: everything CI runs on a change to the code |
-| `cargo xtask lint` | rustfmt, clippy, rustdoc, typos, actionlint, zizmor, markdownlint, the link check, the filter guard, and the issue forms against GitHub's schemas |
+| `cargo xtask lint` | rustfmt, clippy, rustdoc, typos, actionlint, zizmor, markdownlint, the link check, the filter guard, and the issue forms and Dependabot settings against their schemas |
 | `cargo xtask test` | The workspace tests, with cargo-nextest |
 | `cargo xtask coverage` | The tests with coverage, and the 95% line gate. `--compare <REF>` also requires every changed line to run |
 | `cargo xtask deny` | cargo-deny: licenses, advisories, banned crates and sources |
@@ -79,7 +79,7 @@ versions if a local result differs from CI.
 | Coverage of the lines your pull request changes in them | 100% |
 | Warnings | Errors (clippy and rustdoc with `-D warnings`) |
 | Minimum supported Rust version | Every change builds and passes the tests with it |
-| Supply chain | cargo-deny passes: allowed licenses, no known advisories, crates from crates.io only |
+| Supply chain | cargo-deny passes: allowed licenses, no known advisories, crates from crates.io only. CodeQL (security-extended queries) on every pull request and weekly; OpenSSF Scorecard on `main` and weekly |
 
 - Tests live next to the code they test, in `#[cfg(test)]` modules, or in a
   crate's `tests/` folder.
@@ -130,7 +130,7 @@ versions if a local result differs from CI.
   `feat(sql): support tumbling windows`.
   - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`,
     `chore`, `revert`.
-  - Scopes: the area names (`bench`, `ci`, `cli`, `compat`, `connectors`,
+  - Scopes: the area names (`bench`, `build`, `ci`, `cli`, `compat`, `connectors`,
     `docs`, `functions`, `planner`, `release`, `runtime`, `sql`, `state`) and
     `deps`.
   - A breaking change adds `!`: `feat(sql)!: ...`.
@@ -147,6 +147,12 @@ versions if a local result differs from CI.
   share one.
 - Merges are squash merges, done by a maintainer when every required check is
   green and every conversation is resolved.
+- Dependabot opens weekly pull requests for GitHub Actions and the lint job's
+  Node tools (`ci(deps)`), and for `Cargo.lock` and the pinned toolchain
+  (`build(deps)`), with minor and patch updates grouped. New versions wait 7
+  days, security updates do not. Its pull requests need no issue, but
+  `pr-hygiene` still checks their title and labels. The tools that `ci.yml`
+  and `release.yml` install by version are updated by hand.
 
 The `pr-hygiene` check enforces the title, branch, issue link, labels,
 milestone and template headings, and lists anything to fix in its summary.
@@ -181,7 +187,7 @@ creates labels by hand.
 | Group | Labels |
 | --- | --- |
 | Type | `type/feature`, `type/bug`, `type/perf`, `type/refactor`, `type/test`, `type/docs`, `type/ci`, `type/build`, `type/chore`, `type/security` |
-| Area | `area/bench`, `area/ci`, `area/cli`, `area/compat`, `area/connectors`, `area/docs`, `area/functions`, `area/planner`, `area/release`, `area/runtime`, `area/sql`, `area/state` |
+| Area | `area/bench`, `area/build`, `area/ci`, `area/cli`, `area/compat`, `area/connectors`, `area/docs`, `area/functions`, `area/planner`, `area/release`, `area/runtime`, `area/sql`, `area/state` |
 | Size | `size/S`, `size/M`, `size/L`, `size/XL`, `size/XXL` |
 | Priority | `priority/P0` (drop everything), `priority/P1` (this milestone), `priority/P2` (nice to have) |
 | Status | `status/triage`, `status/blocked`, `status/needs-decision` |
