@@ -1,6 +1,6 @@
 //! The `racewater` command line.
 
-use std::io::{self, Write};
+use std::io::{Write, self};
 use std::process::ExitCode;
 
 const HELP: &str = "\
