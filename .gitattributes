@@ -6,3 +6,7 @@
 # Generated files: hidden in diffs and left out of the pull request size count.
 Cargo.lock linguist-generated=true -diff
 .github/tools/package-lock.json linguist-generated=true -diff
+# release-please writes the changelog from pull request titles. It stays
+# visible in diffs, so the release pull request can be reviewed, but it is
+# left out of the size count and the Markdown checks.
+CHANGELOG.md linguist-generated=true

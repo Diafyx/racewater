@@ -1,0 +1,336 @@
+name: Release
+
+# release-please keeps a release pull request open with the next version and
+# its changelog (see release-please-config.json). Merging it creates a draft
+# GitHub Release and its tag `vX.Y.Z`, and this same run then tests,
+# packages, builds and attests, and publishes the release with the binaries.
+#
+# Run it by hand with "dry-run" to rehearse: it runs every step except
+# release-please and publishing, with the version in Cargo.toml.
+#
+# release-please runs with a GitHub App token, because pull requests and tags
+# created with GITHUB_TOKEN start no workflows: the release pull request would
+# get no CI. Until the App is set up (variable RELEASE_APP_CLIENT_ID and
+# secret RELEASE_APP_PRIVATE_KEY), the job is skipped.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Test, package, build and attest without publishing (off runs release-please, as a push does)
+        type: boolean
+        default: true
+
+permissions: {}
+
+# One release run at a time, so a push cannot update the release pull request
+# while a release is still publishing. A newer run waits; if several wait, only
+# the newest is kept, which is enough because release-please reads the whole
+# history each time.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Built from crates.io with its locked dependencies. Dependabot cannot see
+  # it: update it here by hand.
+  CYCLONEDX_VERSION: 0.5.10
+
+jobs:
+  release-please:
+    name: release-please
+    if: >-
+      ${{ vars.RELEASE_APP_CLIENT_ID != ''
+      && !(github.event_name == 'workflow_dispatch' && inputs.dry-run) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {} # everything goes through the App token
+    outputs:
+      release: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - id: token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write # release commits, tags and releases
+          permission-pull-requests: write # opens and updates the release pull request
+          permission-issues: write # labels the release pull request
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ steps.token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # The full CI suite, whatever changed, macOS included.
+  test:
+    name: test
+    needs: release-please
+    if: >-
+      ${{ !cancelled() && (needs.release-please.outputs.release == 'true'
+      || (github.event_name == 'workflow_dispatch' && inputs.dry-run)) }}
+    # ci.yml's pr-size job asks for pull-requests: write. It runs on pull
+    # requests only, so here it is skipped, but a called workflow may not ask
+    # for more than its caller grants.
+    permissions:
+      contents: read
+      pull-requests: write # only for ci.yml's pr-size job, skipped here
+    # zizmor prefers the $/ form, which actionlint cannot parse yet. A
+    # job-level call is resolved from the running commit, not from a checkout,
+    # so ./ loads nothing a step could have written.
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+    with:
+      full: true
+
+  # The crates as crates.io would receive them, built from the clean checkout,
+  # and the SBOM of the command line.
+  package:
+    name: package
+    needs: [release-please, test]
+    if: ${{ !cancelled() && needs.test.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup is on every runner. With no name, it installs the toolchain
+      # that rust-toolchain.toml names, with its components.
+      - name: Install Rust
+        run: rustup toolchain install
+      # A dry run keeps the version in Cargo.toml: nothing is published.
+      - id: version
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
+          RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
+        run: |
+          current=$(cargo metadata --format-version 1 --no-deps --locked \
+            | jq -r '.packages[] | select(.name == "racewater") | .version')
+          if [[ "$DRY_RUN" != true && "$current" != "$RELEASE_VERSION" ]]; then
+            echo "::error::Cargo.toml has $current, release-please released $RELEASE_VERSION"
+            exit 1
+          fi
+          echo "version=$current" >> "$GITHUB_OUTPUT"
+      - run: cargo xtask package
+      - name: Install cargo-cyclonedx
+        run: cargo install --locked "cargo-cyclonedx@$CYCLONEDX_VERSION"
+      # CycloneDX 1.5, for every target the binaries are built for. The tool
+      # writes the file next to the crate's Cargo.toml.
+      - name: Write the SBOM
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          name="racewater-$VERSION.cdx"
+          cargo cyclonedx --manifest-path crates/racewater/Cargo.toml --format json \
+            --spec-version 1.5 --target all --override-filename "$name"
+          mkdir -p sbom
+          mv "crates/racewater/$name.json" sbom/
+          jq -e --arg v "$VERSION" '.metadata.component.version == $v' "sbom/$name.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-sbom
+          path: sbom/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The command line for each platform, run once, then packed with the README,
+  # the licence and the notice: a .tar.gz, or a .zip for Windows. The Linux
+  # binaries link musl statically and the Windows one the C runtime, so they
+  # need nothing installed.
+  binaries:
+    name: binaries (${{ matrix.target }})
+    needs: package
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          # macOS 26 is the last macOS for Intel Macs.
+          - os: macos-26-intel
+            target: x86_64-apple-darwin
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    env:
+      TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.package.outputs.version }}
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - name: Build
+        run: cargo build --release --locked --bin racewater --target "$TARGET"
+      # Each runner runs its own target's binary.
+      - name: Run it
+        run: |
+          # Windows ends lines with \r\n, and bash keeps the \r.
+          actual=$("target/$TARGET/release/racewater" --version | tr -d '\r')
+          echo "$actual"
+          test "$actual" == "racewater $VERSION"
+      - name: Pack it
+        run: |
+          name="racewater-$VERSION-$TARGET"
+          binary=racewater
+          if [[ "$RUNNER_OS" == Windows ]]; then binary=racewater.exe; fi
+          mkdir -p "dist/$name"
+          cp "target/$TARGET/release/$binary" README.md LICENSE NOTICE "dist/$name/"
+          cd dist
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z a -tzip "$name.zip" "$name" > /dev/null
+          else
+            tar -czf "$name.tar.gz" "$name"
+          fi
+          rm -r "$name"
+          ls -l
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bin-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  # SHA-256 checksums, and build provenance and SBOM attestations for the
+  # archives, signed with Sigstore and stored in the repository
+  # (`gh attestation verify`).
+  attest:
+    name: attest
+    needs: [package, binaries]
+    if: ${{ !cancelled() && needs.binaries.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # signs the attestations
+      attestations: write # stores them in the repository
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-bin-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-sbom
+          path: sbom
+      - name: Write the checksums
+        run: |
+          cd dist
+          sha256sum -- * > "../racewater-$VERSION-SHA256SUMS.txt"
+          cat "../racewater-$VERSION-SHA256SUMS.txt"
+      - id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+          create-storage-record: false
+      - id: sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+          sbom-path: sbom/racewater-${{ needs.package.outputs.version }}.cdx.json
+          create-storage-record: false
+      - env:
+          PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
+          SBOM: ${{ steps.sbom.outputs.bundle-path }}
+        run: |
+          mkdir -p attestations
+          cp "$PROVENANCE" "attestations/racewater-$VERSION.provenance.sigstore.json"
+          cp "$SBOM" "attestations/racewater-$VERSION.sbom.sigstore.json"
+          mv "racewater-$VERSION-SHA256SUMS.txt" attestations/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-attestations
+          path: attestations/
+          if-no-files-found: error
+          retention-days: 30
+
+  # Publishes the crate with Trusted Publishing: crates.io trusts this
+  # workflow file in the crates-io environment, which needs the maintainer's
+  # approval and accepts only main. The auth step exchanges the job's OIDC
+  # token for a short-lived crates.io token.
+  #
+  # Switched off until v0.1.0: crates.io trusts a workflow only for a crate
+  # that already exists, so the first publish needs an API token. The v0.1.0
+  # work turns this job on in a pull request.
+  publish-crates-io:
+    name: publish-crates-io
+    needs: [release-please, package, attest]
+    if: >-
+      ${{ false && !cancelled() && needs.attest.result == 'success'
+      && needs.release-please.outputs.release == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/racewater/${{ needs.package.outputs.version }}
+    permissions:
+      contents: read
+      id-token: write # Trusted Publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked --workspace --exclude xtask
+
+  # Attaches the binaries, checksums, SBOM and attestations to the draft
+  # release, then publishes it. Until crates.io publishing is on, it runs
+  # after the attestations.
+  github-release:
+    name: github-release
+    needs: [release-please, attest, publish-crates-io]
+    if: >-
+      ${{ !cancelled() && needs.attest.result == 'success'
+      && needs.release-please.outputs.release == 'true'
+      && contains(fromJSON('["success", "skipped"]'), needs.publish-crates-io.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # uploads release assets and publishes the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: assets
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: |
+          gh release upload "$TAG" assets/* --repo "$REPO"
+          gh release edit "$TAG" --draft=false --repo "$REPO"

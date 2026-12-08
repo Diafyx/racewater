@@ -66,6 +66,7 @@ versions if a local result differs from CI.
 | `cargo xtask test` | The workspace tests, with cargo-nextest |
 | `cargo xtask coverage` | The tests with coverage, and the 95% line gate. `--compare <REF>` also requires every changed line to run |
 | `cargo xtask deny` | cargo-deny: licenses, advisories, banned crates and sources |
+| `cargo xtask package` | `cargo package` for each published crate: what crates.io would receive, built from the committed files |
 | `cargo xtask links` | The relative links and anchors in the Markdown files, offline. `--compare <REF>` also requests the external links in the Markdown files changed since `REF` |
 | `cargo xtask msrv` | Prints the minimum supported Rust version |
 | `cargo xtask help` | Lists every command, including the ones CI uses |
@@ -195,9 +196,28 @@ creates labels by hand.
   `vX.Y.Z`.
 - Semantic versioning. Before 1.0 a breaking change bumps the minor version;
   `feat` bumps the minor version, and `fix` and `perf` bump the patch version.
-- Releases will be automated with release-please, and the crates published to
-  crates.io from v0.1.0 with Trusted Publishing, so no crates.io token is
-  stored in the repository.
+- Releases are automated with release-please. Each push to `main` updates a
+  release pull request, `chore(release): release X.Y.Z`, with the next version
+  and the changelog. Merging it tags `vX.Y.Z` and runs `release.yml`: the full
+  CI suite with macOS, `cargo xtask package`, an SBOM, the command line built
+  and run on Linux (x86_64 and ARM, linked statically with musl), macOS (Intel
+  and Apple silicon) and Windows, SHA-256 checksums, and build provenance and
+  SBOM attestations. They are attached to the GitHub Release, which stays a
+  draft until then.
+- The crates are published to crates.io from v0.1.0, in the `crates-io`
+  environment, which needs a maintainer's approval and accepts only `main`.
+  The first release uses an API token, because crates.io trusts a workflow
+  only for a crate that already exists; later releases use Trusted
+  Publishing, so no crates.io token stays in the repository. Until v0.1.0 the
+  publish job is switched off in `release.yml`.
+- To rehearse a release, run the Release workflow from the Actions tab with
+  "dry-run" on. It runs everything except release-please and publishing.
+- The changelog is generated from pull request titles. Do not edit it by hand;
+  it is left out of the Markdown and spelling checks. To correct a merged pull
+  request's entry, add the right Conventional Commit messages to its
+  description between the lines `BEGIN_COMMIT_OVERRIDE` and
+  `END_COMMIT_OVERRIDE`. Never edit a release pull request's description:
+  release-please finds its pull requests by it.
 
 ## Supported versions
 

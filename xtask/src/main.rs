@@ -36,6 +36,8 @@ Commands:
   coverage       the tests with coverage, and the 95% line gate
                    --compare <REF>  also require every changed line to run
   deny           cargo-deny: licenses, advisories, bans and sources
+  package        cargo package for each published crate, built from the
+                 committed files: what crates.io would receive
   msrv           print the minimum supported Rust version
   help           print this message
 
@@ -87,6 +89,7 @@ enum Task {
         compare: Option<String>,
     },
     Deny,
+    Package,
     Msrv,
     CheckFilters,
     Markdown,
@@ -180,6 +183,7 @@ impl Task {
             "lint" => none(Self::Lint),
             "test" => none(Self::Test),
             "deny" => none(Self::Deny),
+            "package" => none(Self::Package),
             "msrv" => none(Self::Msrv),
             "check-filters" => none(Self::CheckFilters),
             "markdown" => none(Self::Markdown),
@@ -260,6 +264,7 @@ fn steps(task: &Task, ctx: Ctx) -> Vec<Step> {
         Task::Test => test(ctx),
         Task::Coverage { compare } => coverage(ctx, compare.as_deref()),
         Task::Deny => deny(),
+        Task::Package => package(),
         Task::Check => [lint(ctx), test(ctx), coverage(ctx, None), deny()].concat(),
         _ => Vec::new(),
     }
@@ -309,6 +314,16 @@ fn lint(ctx: Ctx) -> Vec<Step> {
         )
         .install(CHECK_JSONSCHEMA_INSTALL),
     ]
+}
+
+/// Every crate but xtask, which is never published. `cargo package` also
+/// builds each crate from its packaged files. It refuses uncommitted changes,
+/// so the release workflow checks exactly what is tagged.
+fn package() -> Vec<Step> {
+    vec![Step::new(
+        CARGO,
+        &["package", "--locked", "--workspace", "--exclude", "xtask"],
+    )]
 }
 
 fn with_profile(step: Step, ctx: Ctx) -> Step {
@@ -515,7 +530,12 @@ fn main() -> ExitCode {
         Task::CiSelect(trigger) => return finish(ci_select(trigger)),
         Task::PrSize { compare, body } => return finish(pr_size::check(compare, body.as_deref())),
         Task::PrHygiene { pr } => return finish(hygiene::run(*pr)),
-        Task::Check | Task::Lint | Task::Test | Task::Coverage { .. } | Task::Deny => {}
+        Task::Check
+        | Task::Lint
+        | Task::Test
+        | Task::Coverage { .. }
+        | Task::Deny
+        | Task::Package => {}
     }
     for step in steps(&task, Ctx::from_env()) {
         say(&format!("$ {}", step.display()));
@@ -531,7 +551,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::{
         Ctx, ISSUE_CONFIG, ISSUE_FORMS, LCOV_PATH, MIN_LINE_COVERAGE, Step, Task, Trigger,
-        coverage, deny, link_steps, lint, list, nul_separated, rust_version, steps, test,
+        coverage, deny, link_steps, lint, list, nul_separated, package, rust_version, steps, test,
     };
     use crate::step::XTASK;
     use std::ffi::OsString;
@@ -563,6 +583,7 @@ mod tests {
         assert_eq!(parse(&["lint"]), Ok(Task::Lint));
         assert_eq!(parse(&["test"]), Ok(Task::Test));
         assert_eq!(parse(&["deny"]), Ok(Task::Deny));
+        assert_eq!(parse(&["package"]), Ok(Task::Package));
         assert_eq!(parse(&["msrv"]), Ok(Task::Msrv));
         assert_eq!(parse(&["check-filters"]), Ok(Task::CheckFilters));
         assert_eq!(parse(&["markdown"]), Ok(Task::Markdown));
@@ -708,6 +729,69 @@ mod tests {
             ["lychee --no-progress --offline --include-fragments README.md"]
         );
         assert_eq!(lines(&link_steps(&[], &[])), Vec::<String>::new());
+    }
+
+    #[test]
+    fn package_leaves_out_xtask() {
+        assert_eq!(
+            lines(&package()),
+            ["cargo package --locked --workspace --exclude xtask"]
+        );
+    }
+
+    /// The packages of `Cargo.lock` that are in the workspace: those with no
+    /// `source`.
+    fn workspace_members(lock: &str) -> Vec<&str> {
+        lock.split("[[package]]")
+            .skip(1)
+            .filter(|block| !block.lines().any(|l| l.starts_with("source = ")))
+            .filter_map(|block| {
+                block
+                    .lines()
+                    .find_map(|l| l.strip_prefix("name = \""))
+                    .and_then(|rest| rest.strip_suffix('"'))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn release_please_bumps_every_workspace_crate() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let lock = fs::read_to_string(root.join("Cargo.lock")).unwrap();
+        let config = fs::read_to_string(root.join("release-please-config.json")).unwrap();
+        assert!(config.contains(r#""jsonpath": "$.workspace.package.version""#));
+        let members = workspace_members(&lock);
+        assert!(members.contains(&"racewater") && members.contains(&"xtask"));
+        for name in members {
+            // A crate missing here keeps its old version in Cargo.lock, and
+            // `--locked` fails on the release pull request.
+            assert!(
+                config.contains(&format!("@.name.value=='{name}'")),
+                "add {name} to the Cargo.lock jsonpath in release-please-config.json"
+            );
+        }
+        let mut manifests = vec![root.join("xtask/Cargo.toml")];
+        for entry in fs::read_dir(root.join("crates")).unwrap() {
+            manifests.push(entry.unwrap().path().join("Cargo.toml"));
+        }
+        for manifest in manifests {
+            let text = fs::read_to_string(&manifest).unwrap();
+            assert!(
+                text.contains("\nversion.workspace = true\n"),
+                "{} must use the workspace version, which release-please bumps",
+                manifest.display()
+            );
+        }
+    }
+
+    #[test]
+    fn workspace_members_skip_registry_packages() {
+        let lock = concat!(
+            "version = 4\n\n[[package]]\nname = \"a\"\nversion = \"1.0.0\"\n\n",
+            "[[package]]\nname = \"dep\"\nversion = \"2.0.0\"\n",
+            "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+        );
+        assert_eq!(workspace_members(lock), ["a"]);
     }
 
     #[test]

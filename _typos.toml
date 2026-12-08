@@ -1,2 +1,2 @@
 [files]
-extend-exclude = ["Cargo.lock", "LICENSE", "package-lock.json"]
+extend-exclude = ["CHANGELOG.md", "Cargo.lock", "LICENSE", "package-lock.json"]
