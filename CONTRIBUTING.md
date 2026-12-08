@@ -1,0 +1,205 @@
+# Contributing to racewater
+
+Thank you for helping. This file explains how work flows through the
+repository. Most of these rules are checked by CI, and a failed check tells you
+what to change.
+
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
+Questions go to [Discussions](https://github.com/Diafyx/racewater/discussions).
+
+## Principles
+
+- Nothing reaches `main` except through a pull request.
+- Every pull request starts from an issue. Only Dependabot and the release bot
+  are exempt.
+- Every issue belongs to a milestone, and every release is a closed milestone.
+- CI is the source of truth. CI runs `cargo xtask` commands only, so a local
+  run and a CI run cannot drift.
+- When the project grows, CI grows in the same pull request: a new folder,
+  tool or supported version updates `.github/filters.yml`, the CI jobs and the
+  gate along with it.
+
+## The compatibility promise
+
+racewater accepts a Flink SQL query only if it gives the same results as Flink
+2.3. Anything else is rejected when the job is planned. Every change is held to
+this:
+
+- A change that makes racewater accept SQL it used to reject comes with tests
+  whose expected results come from Flink, not from racewater.
+- A change that rejects SQL says why in the error message, naming the part
+  that is not supported.
+- Every pull request answers "Does this PR change Flink compatibility?" in its
+  description.
+- A bug report includes the Flink SQL, the result from Flink and the result
+  from racewater. The bug form asks for all three.
+
+## Setting up
+
+You need [rustup](https://rustup.rs/). `rustup toolchain install`, run in the
+repository, installs the toolchain that `rust-toolchain.toml` names.
+
+```sh
+git clone https://github.com/Diafyx/racewater.git
+cd racewater
+rustup toolchain install
+cargo xtask check
+```
+
+`cargo xtask` is a small Rust program in `xtask/` that runs the checks. It
+needs some extra tools, and tells you how to install one when it is missing:
+
+- for the tests: `cargo install --locked cargo-nextest cargo-llvm-cov cargo-deny`
+- for the lint: `typos`, `actionlint`, `zizmor`, `check-jsonschema` and
+  `lychee`, with `pipx install typos actionlint-py zizmor check-jsonschema lychee-bin`,
+  and `markdownlint-cli2` with npm
+
+CI pins the version of each tool, in the `env` block of
+`.github/workflows/ci.yml` and in the lockfile in `.github/tools`. Use the same
+versions if a local result differs from CI.
+
+| Command | What it runs |
+| --- | --- |
+| `cargo xtask check` | Lint, tests, coverage and cargo-deny: everything CI runs on a change to the code |
+| `cargo xtask lint` | rustfmt, clippy, rustdoc, typos, actionlint, zizmor, markdownlint, the link check, the filter guard, and the issue forms against GitHub's schemas |
+| `cargo xtask test` | The workspace tests, with cargo-nextest |
+| `cargo xtask coverage` | The tests with coverage, and the 95% line gate. `--compare <REF>` also requires every changed line to run |
+| `cargo xtask deny` | cargo-deny: licenses, advisories, banned crates and sources |
+| `cargo xtask links` | The relative links and anchors in the Markdown files, offline. `--compare <REF>` also requests the external links in the Markdown files changed since `REF` |
+| `cargo xtask msrv` | Prints the minimum supported Rust version |
+| `cargo xtask help` | Lists every command, including the ones CI uses |
+
+## Testing standard
+
+| Gate | Threshold |
+| --- | --- |
+| Line coverage of the product crates (`crates/`) | At least 95% |
+| Coverage of the lines your pull request changes in them | 100% |
+| Warnings | Errors (clippy and rustdoc with `-D warnings`) |
+| Minimum supported Rust version | Every change builds and passes the tests with it |
+| Supply chain | cargo-deny passes: allowed licenses, no known advisories, crates from crates.io only |
+
+- Tests live next to the code they test, in `#[cfg(test)]` modules, or in a
+  crate's `tests/` folder.
+- Tests run on Linux, macOS and Windows.
+- A bug fix comes with a test that fails without the fix.
+- **Flaky tests** are never retried silently: the test runner has no retries.
+  Open an issue with the `flaky` label, and quarantine the test with
+  `#[ignore = "flaky, see #N"]` until it is fixed.
+
+## Issues
+
+- Open issues through the forms: bug, feature, task or umbrella. Blank issues
+  are disabled.
+- Titles are short and imperative, for example `Support tumbling windows`. A
+  bug title describes the symptom, not the guessed cause.
+- New issues get `status/triage`. A maintainer adds the type, area, size and
+  priority labels and the milestone.
+- Large pieces of work get an umbrella issue, titled `[Umbrella] ...`, with
+  the work split into sub-issues.
+- An issue is done when its acceptance criteria are met, tests are added with
+  the coverage gates passing, docs and README are updated where behaviour
+  changed, and CI is updated if a component, folder, tool or supported version
+  was added.
+
+## Branches
+
+- `main` is the only long-lived branch.
+- Name branches `<type>/<issue-number>-<short-slug>`, for example
+  `feat/12-tumbling-windows` or `fix/31-null-join-key`. The type matches the
+  pull request title.
+- Bring a branch up to date by merging `main` into it, not by rebasing.
+- Branches are deleted after merge.
+
+## Commits
+
+- **Every commit is signed** (GPG or SSH).
+- Use Conventional Commit messages, as for pull request titles below.
+- No attribution trailers (`Co-authored-by`, `Assisted-by`, `Generated-by`).
+- Never commit secrets, `.env` files or local notes.
+- `Cargo.lock` is committed.
+
+## Pull requests
+
+- **Title**: `type(scope): summary`, for example
+  `feat(sql): support tumbling windows`.
+  - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`,
+    `chore`, `revert`.
+  - Scopes: the area names (`bench`, `ci`, `cli`, `compat`, `connectors`,
+    `docs`, `functions`, `planner`, `release`, `runtime`, `sql`, `state`) and
+    `deps`.
+  - A breaking change adds `!`: `feat(sql)!: ...`.
+  - The summary does not end with a full stop.
+  - The title becomes the squash commit, so it drives the changelog and the
+    version bump.
+- **Description**: use the template and keep every heading. Write "No" or
+  "N/A" where a section does not apply. Link the issue with `Closes #N`.
+- **Labels and milestone**: one `type/*` label matching the title type
+  (`feat` → `type/feature`, `fix` → `type/bug` or `type/security`, the rest by
+  name), at least one `area/*` label (including the one named by the scope),
+  and the milestone of the linked issue.
+- **One issue per pull request.** Up to three closely related small issues may
+  share one.
+- Merges are squash merges, done by a maintainer when every required check is
+  green and every conversation is resolved.
+
+The `pr-hygiene` check enforces the title, branch, issue link, labels,
+milestone and template headings, and lists anything to fix in its summary.
+
+### Size
+
+CI counts changed lines (added plus deleted), leaving out the generated files
+marked `linguist-generated` in `.gitattributes`, and sets one label:
+
+| Label | Lines changed | Note |
+| --- | --- | --- |
+| `size/S` | up to 100 | Fine; consider bundling with related work |
+| `size/M` | 101 to 300 | Target |
+| `size/L` | 301 to 700 | Target |
+| `size/XL` | 701 to 1500 | Allowed |
+| `size/XXL` | more than 1500 | Needs the "Why is this PR large?" section filled in, or CI fails |
+
+### How CI selects jobs
+
+`.github/filters.yml` sorts the changed files into groups, and only the jobs
+those groups need run. `lint` always runs. Changes to `.github/`, `xtask/` or
+the build files run everything, and so does the `ci:full` label (re-run the
+workflow after adding it). A guard fails if any tracked file matches no group,
+and the single required check, `ci-gate`, passes only if every selected job
+passed.
+
+## Labels
+
+Labels are defined in `.github/labels.yml` and synced by a workflow; nobody
+creates labels by hand.
+
+| Group | Labels |
+| --- | --- |
+| Type | `type/feature`, `type/bug`, `type/perf`, `type/refactor`, `type/test`, `type/docs`, `type/ci`, `type/build`, `type/chore`, `type/security` |
+| Area | `area/bench`, `area/ci`, `area/cli`, `area/compat`, `area/connectors`, `area/docs`, `area/functions`, `area/planner`, `area/release`, `area/runtime`, `area/sql`, `area/state` |
+| Size | `size/S`, `size/M`, `size/L`, `size/XL`, `size/XXL` |
+| Priority | `priority/P0` (drop everything), `priority/P1` (this milestone), `priority/P2` (nice to have) |
+| Status | `status/triage`, `status/blocked`, `status/needs-decision` |
+| Other | `umbrella`, `breaking-change`, `good first issue`, `help wanted`, `dependencies`, `flaky`, `ci:full`, `emergency-bypass` |
+
+## Milestones, versions and releases
+
+- One milestone per release: `v0.1.0`, `v0.2.0`, and so on. The first
+  milestone, `bootstrap`, sets up the repository. A release happens only when
+  its milestone has no open issues.
+- Every crate in the workspace shares one version, and releases are tagged
+  `vX.Y.Z`.
+- Semantic versioning. Before 1.0 a breaking change bumps the minor version;
+  `feat` bumps the minor version, and `fix` and `perf` bump the patch version.
+- Releases will be automated with release-please, and the crates published to
+  crates.io from v0.1.0 with Trusted Publishing, so no crates.io token is
+  stored in the repository.
+
+## Supported versions
+
+- **Flink**: racewater targets Flink 2.3 SQL. Expected results come from Flink
+  2.3.
+- **Rust**: the minimum supported Rust version is `rust-version` in
+  `Cargo.toml`, and follows Apache DataFusion's. CI tests it on every change
+  to the code.

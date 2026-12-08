@@ -30,7 +30,8 @@ Usage: cargo xtask <COMMAND> [OPTIONS]
 Commands:
   check          lint, test, coverage and deny: what CI runs on a change to the code
   lint           rustfmt, clippy, rustdoc, typos, actionlint, zizmor, markdownlint,
-                 check-filters, and the issue forms against GitHub's schemas
+                 the links in the Markdown files, check-filters, and the issue
+                 forms against GitHub's schemas
   test           the workspace tests, with cargo-nextest
   coverage       the tests with coverage, and the 95% line gate
                    --compare <REF>  also require every changed line to run
@@ -41,6 +42,10 @@ Commands:
 Used by the commands above and by CI:
   check-filters  fail if a tracked file matches no group in .github/filters.yml
   markdown       markdownlint on the tracked Markdown files
+  links          lychee, offline: the relative links and anchors in the tracked
+                 Markdown files
+                   --compare <REF>  also request the external links in the
+                                    Markdown files changed since REF
   diff-coverage  --compare <REF>: fail if a changed line never ran in the tests
   ci-select      --event <NAME> [--groups <A,B>] [--labels <A,B>] [--full]:
                  the CI jobs to run
@@ -70,6 +75,9 @@ const CHECK_JSONSCHEMA_INSTALL: &str = "pipx install check-jsonschema";
 /// The tracked Markdown files that are not generated.
 const MARKDOWN_PATHSPEC: &str = ":(attr:!linguist-generated)*.md";
 
+const LYCHEE: &str = "lychee";
+const LYCHEE_INSTALL: &str = "pipx install lychee-bin";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Task {
     Check,
@@ -82,6 +90,9 @@ enum Task {
     Msrv,
     CheckFilters,
     Markdown,
+    Links {
+        compare: Option<String>,
+    },
     DiffCoverage {
         compare: String,
     },
@@ -176,6 +187,12 @@ impl Task {
             "coverage" => {
                 let mut options = Options::parse(rest, &["compare"], &[])?;
                 Ok(Self::Coverage {
+                    compare: options.take("compare"),
+                })
+            }
+            "links" => {
+                let mut options = Options::parse(rest, &["compare"], &[])?;
+                Ok(Self::Links {
                     compare: options.take("compare"),
                 })
             }
@@ -275,6 +292,7 @@ fn lint(ctx: Ctx) -> Vec<Step> {
         Step::new("actionlint", &[]).install("pipx install actionlint-py"),
         zizmor.install("cargo install zizmor --locked"),
         Step::new(XTASK, &["markdown"]),
+        Step::new(XTASK, &["links"]),
         Step::new(
             CHECK_JSONSCHEMA,
             &["--builtin-schema", "vendor.github-issue-forms"],
@@ -361,10 +379,15 @@ fn rust_version(manifest: &str) -> Result<&str, String> {
     Err("no rust-version in [workspace.package] of Cargo.toml".to_owned())
 }
 
+/// The paths in `git -z` output, which ends each one with a NUL.
+fn nul_separated(text: &str) -> Vec<&str> {
+    text.split('\0').filter(|f| !f.is_empty()).collect()
+}
+
 /// `cargo xtask markdown`: markdownlint on the tracked Markdown files.
 fn markdown() -> Result<String, String> {
     let listed = git(&["ls-files", "-z", "--", MARKDOWN_PATHSPEC])?;
-    let files: Vec<&str> = listed.split('\0').filter(|f| !f.is_empty()).collect();
+    let files = nul_separated(&listed);
     if files.is_empty() {
         return Ok("markdown: no Markdown files".to_owned());
     }
@@ -375,6 +398,57 @@ fn markdown() -> Result<String, String> {
     }
     step.run()?;
     Ok(format!("markdown: {} files pass", files.len()))
+}
+
+/// The lychee runs of `links`. The first checks the relative links and the
+/// anchors in every file and never uses the network. The second requests the
+/// external links in the changed files, so a dead link fails only the pull
+/// request that touches its file.
+fn link_steps(all: &[&str], changed: &[&str]) -> Vec<Step> {
+    let mut steps = Vec::new();
+    if !all.is_empty() {
+        let offline = Step::new(
+            LYCHEE,
+            &["--no-progress", "--offline", "--include-fragments"],
+        );
+        steps.push(offline.args(all).install(LYCHEE_INSTALL));
+    }
+    if !changed.is_empty() {
+        let online = Step::new(LYCHEE, &["--no-progress", "--max-retries", "3"]);
+        steps.push(online.args(changed).install(LYCHEE_INSTALL));
+    }
+    steps
+}
+
+/// `cargo xtask links [--compare <REF>]`.
+fn links(compare: Option<&str>) -> Result<String, String> {
+    let listed = git(&["ls-files", "-z", "--", MARKDOWN_PATHSPEC])?;
+    let all = nul_separated(&listed);
+    let diff = match compare {
+        Some(compare) => git(&[
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--diff-filter=d",
+            &format!("{compare}...HEAD"),
+        ])?,
+        None => String::new(),
+    };
+    // Keeping only the files in `all` leaves out generated files.
+    let changed: Vec<&str> = nul_separated(&diff)
+        .into_iter()
+        .filter(|path| all.contains(path))
+        .collect();
+    for step in link_steps(&all, &changed) {
+        say(&format!("$ {}", step.display()));
+        step.run()?;
+    }
+    Ok(format!(
+        "links: {} files pass offline, {} changed files pass online",
+        all.len(),
+        changed.len()
+    ))
 }
 
 fn ci_select(trigger: &Trigger) -> Result<String, String> {
@@ -436,6 +510,7 @@ fn main() -> ExitCode {
         }
         Task::CheckFilters => return finish(filters::check()),
         Task::Markdown => return finish(markdown()),
+        Task::Links { compare } => return finish(links(compare.as_deref())),
         Task::DiffCoverage { compare } => return finish(coverage::check(compare)),
         Task::CiSelect(trigger) => return finish(ci_select(trigger)),
         Task::PrSize { compare, body } => return finish(pr_size::check(compare, body.as_deref())),
@@ -456,7 +531,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::{
         Ctx, ISSUE_CONFIG, ISSUE_FORMS, LCOV_PATH, MIN_LINE_COVERAGE, Step, Task, Trigger,
-        coverage, deny, lint, list, rust_version, steps, test,
+        coverage, deny, link_steps, lint, list, nul_separated, rust_version, steps, test,
     };
     use crate::step::XTASK;
     use std::ffi::OsString;
@@ -491,6 +566,7 @@ mod tests {
         assert_eq!(parse(&["msrv"]), Ok(Task::Msrv));
         assert_eq!(parse(&["check-filters"]), Ok(Task::CheckFilters));
         assert_eq!(parse(&["markdown"]), Ok(Task::Markdown));
+        assert_eq!(parse(&["links"]), Ok(Task::Links { compare: None }));
         assert_eq!(parse(&["coverage"]), Ok(Task::Coverage { compare: None }));
         let helps: [&[&str]; 4] = [&[], &["help"], &["-h"], &["--help"]];
         for help in helps {
@@ -510,6 +586,12 @@ mod tests {
         assert_eq!(
             parse(&["coverage", "--compare=origin/main"]),
             Ok(Task::Coverage { compare })
+        );
+        assert_eq!(
+            parse(&["links", "--compare", "origin/main"]),
+            Ok(Task::Links {
+                compare: Some("origin/main".into())
+            })
         );
         assert_eq!(
             parse(&["diff-coverage", "--compare", "main"]),
@@ -600,6 +682,7 @@ mod tests {
                 "actionlint",
                 "zizmor --offline .github",
                 "xtask markdown",
+                "xtask links",
                 concat!(
                     "check-jsonschema --builtin-schema vendor.github-issue-forms",
                     " .github/ISSUE_TEMPLATE/bug_report.yml .github/ISSUE_TEMPLATE/feature_request.yml",
@@ -609,6 +692,28 @@ mod tests {
             ]
         );
         assert!(lines(&lint(CI)).contains(&"zizmor .github".to_owned()));
+    }
+
+    #[test]
+    fn links_checks_every_file_offline_and_changed_files_online() {
+        assert_eq!(
+            lines(&link_steps(&["README.md", "docs/a.md"], &["docs/a.md"])),
+            [
+                "lychee --no-progress --offline --include-fragments README.md docs/a.md",
+                "lychee --no-progress --max-retries 3 docs/a.md",
+            ]
+        );
+        assert_eq!(
+            lines(&link_steps(&["README.md"], &[])),
+            ["lychee --no-progress --offline --include-fragments README.md"]
+        );
+        assert_eq!(lines(&link_steps(&[], &[])), Vec::<String>::new());
+    }
+
+    #[test]
+    fn splits_nul_separated_paths() {
+        assert_eq!(nul_separated("a.md\0b c.md\0"), ["a.md", "b c.md"]);
+        assert_eq!(nul_separated(""), Vec::<&str>::new());
     }
 
     #[test]
