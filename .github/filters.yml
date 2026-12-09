@@ -27,6 +27,11 @@ rust:
   # samples and tools, which their tests read.
   - 'crates/**'
   - 'compat/**'
+flink:
+  # The syntax samples and the Flink setup that checks them with Apache
+  # Flink's own parser.
+  - 'compat/syntax/**'
+  - 'compat/flink/**'
 docs:
   - '**/*.md'
   - 'docs/**'

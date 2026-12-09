@@ -93,6 +93,9 @@ versions if a local result differs from CI.
   writes `compat/syntax/COVERAGE.md`, and its test fails when that file is
   out of date. After adding a sample or upgrading sqlparser-rs, run
   `RACEWATER_BLESS=1 cargo test -p syntax-probe` and commit the new file.
+  The `flink-syntax` CI job parses every sample with Apache Flink's own
+  parser, so a sample that is not valid Flink SQL fails CI. See
+  `compat/flink/README.md`.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.

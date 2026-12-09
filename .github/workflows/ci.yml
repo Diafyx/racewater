@@ -57,6 +57,7 @@ jobs:
       test: ${{ steps.select.outputs.test }}
       coverage: ${{ steps.select.outputs.coverage }}
       deny: ${{ steps.select.outputs.deny }}
+      flink-syntax: ${{ steps.select.outputs.flink-syntax }}
       test-matrix: ${{ steps.select.outputs.test-matrix }}
       allowed-skips: ${{ steps.select.outputs.allowed-skips }}
     steps:
@@ -261,6 +262,45 @@ jobs:
         run: cargo install --locked "cargo-deny@$DENY_VERSION"
       - run: cargo xtask deny
 
+  # Every sample in compat/syntax/ must parse with Apache Flink's own SQL
+  # parser, from the Flink image that compat/flink/compose.yaml pins. See
+  # compat/flink/README.md.
+  flink-syntax:
+    name: flink-syntax
+    needs: changes
+    if: needs.changes.outputs.flink-syntax == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Docker and Java 17 are on the runner image. The image's own Java has
+      # no compiler, which running a .java file needs, so the runner's Java
+      # runs the parser from Flink's jars.
+      - name: Copy Flink out of the pinned image
+        run: |
+          image=$(docker compose --file compat/flink/compose.yaml config --images | sort -u)
+          if [[ $(wc -l <<< "$image") -ne 1 ]]; then
+            echo "::error::compat/flink/compose.yaml must use exactly one image, found: $image"
+            exit 1
+          fi
+          docker pull --quiet "$image"
+          container=$(docker create "$image")
+          mkdir "$RUNNER_TEMP/flink"
+          docker cp "$container:/opt/flink/." "$RUNNER_TEMP/flink"
+          docker rm "$container" > /dev/null
+      - name: Parse the samples
+        run: |
+          flink="$RUNNER_TEMP/flink"
+          planner=("$flink"/opt/flink-table-planner_*.jar)
+          if [[ ${#planner[@]} -ne 1 || ! -f ${planner[0]} ]]; then
+            echo "::error::expected one flink-table-planner jar in /opt/flink/opt, found: ${planner[*]}"
+            exit 1
+          fi
+          "$JAVA_HOME_17_X64/bin/java" -cp "${planner[0]}:$flink/lib/*" \
+            compat/flink/ParseSamples.java compat/syntax/*.sql
+
   # Sets exactly one size/* label and fails a size/XXL pull request whose
   # "Why is this PR large?" section is empty.
   pr-size:
@@ -309,7 +349,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, lint, test, coverage, deny, pr-size]
+    needs: [changes, lint, test, coverage, deny, flink-syntax, pr-size]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
