@@ -1,5 +1,7 @@
 -- The datagen source with a sequence field of each v0.1.0 type that has a
--- sequence generator. BOOLEAN has none, so the query computes it.
+-- working sequence generator. BOOLEAN has none, so the query computes it.
+-- The docs list DECIMAL too, but in Flink 2.3.1 an INSERT from a DECIMAL
+-- sequence field fails with a ClassCastException, so this case leaves it out.
 CREATE TABLE source (
   f_tinyint TINYINT,
   f_smallint SMALLINT,
@@ -7,7 +9,6 @@ CREATE TABLE source (
   f_bigint BIGINT,
   f_float FLOAT,
   f_double DOUBLE,
-  f_decimal DECIMAL(10, 2),
   f_char CHAR(5),
   f_varchar VARCHAR(10),
   f_string STRING
@@ -31,9 +32,6 @@ CREATE TABLE source (
   'fields.f_double.kind' = 'sequence',
   'fields.f_double.start' = '1',
   'fields.f_double.end' = '5',
-  'fields.f_decimal.kind' = 'sequence',
-  'fields.f_decimal.start' = '1',
-  'fields.f_decimal.end' = '5',
   'fields.f_char.kind' = 'sequence',
   'fields.f_char.start' = '1',
   'fields.f_char.end' = '5',
@@ -52,7 +50,6 @@ CREATE TABLE sink (
   f_bigint BIGINT,
   f_float FLOAT,
   f_double DOUBLE,
-  f_decimal DECIMAL(10, 2),
   f_char CHAR(5),
   f_varchar VARCHAR(10),
   f_string STRING,
@@ -69,7 +66,6 @@ SELECT
   f_bigint,
   f_float,
   f_double,
-  f_decimal,
   f_char,
   f_varchar,
   f_string,

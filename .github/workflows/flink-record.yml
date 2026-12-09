@@ -115,7 +115,7 @@ jobs:
               }}
             }' | gh api graphql --silent --input -
 
-          files=$(printf -- '- `%s`\n' "${changed[@]}")
+          files=$(printf -- "- \`%s\`\n" "${changed[@]}")
           body=$(cat <<EOF
           Closes #$ISSUE
 
