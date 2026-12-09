@@ -16,6 +16,9 @@ categories = ["database-implementations", "command-line-utilities"]
 [workspace.dependencies]
 # The crates choose their features: the probe needs only `std`.
 sqlparser = { version = "0.64.0", default-features = false }
+# A workspace crate that another one uses goes here as
+# `name = { version = "<workspace version>", path = "crates/<dir>" }`.
+# Publishing needs the `version`; release-please bumps it.
 
 # CI turns every warning into an error (`-D warnings`), so these levels stay
 # at `warn` and local work is never blocked halfway through an edit.

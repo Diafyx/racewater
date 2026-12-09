@@ -783,6 +783,27 @@ mod tests {
                 "add {name} to the Cargo.lock jsonpath in release-please-config.json"
             );
         }
+        // A workspace crate used by another one is in [workspace.dependencies]
+        // with a `path` and a `version`, which publishing needs. release-please
+        // bumps that version, so it must equal the workspace version.
+        assert!(config.contains(r#""jsonpath": "$.workspace.dependencies[?(@.path)].version""#));
+        let cargo = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        let version = cargo
+            .lines()
+            .skip_while(|l| *l != "[workspace.package]")
+            .find_map(|l| l.strip_prefix("version = "))
+            .unwrap();
+        let path_dependencies = cargo
+            .lines()
+            .skip_while(|l| *l != "[workspace.dependencies]")
+            .take_while(|l| !l.starts_with("[workspace.lints"))
+            .filter(|l| l.contains(" path = "));
+        for line in path_dependencies {
+            assert!(
+                line.contains(&format!("version = {version}")),
+                "{line}: give it `version = {version}`, the workspace version"
+            );
+        }
         let mut manifests = vec![
             root.join("xtask/Cargo.toml"),
             root.join("compat/syntax-probe/Cargo.toml"),
