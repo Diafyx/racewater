@@ -8,12 +8,16 @@ folder holds the Flink setup that CI uses.
   task slot. Every Flink check in CI uses this image. Changing it means
   recording every expected file again.
 - `ParseSamples.java` parses SQL files with Flink's own SQL parser.
+- `record.sh` runs the cases in `compat/cases/` on the cluster and writes
+  their expected results, and `init.sql` holds the SQL client settings it
+  uses. See `compat/cases/README.md`.
 
 ## The syntax check
 
 The `flink-syntax` CI job proves that every sample in `compat/syntax/` is
-valid Flink SQL. It runs when a pull request changes `compat/syntax/` or this
-folder, and in every full CI run.
+valid Flink SQL. It runs when a pull request changes `compat/syntax/`,
+`compat/cases/` or this folder, and in every full CI run. It also checks that
+the helper rejects text that is not SQL.
 
 The job copies `/opt/flink` out of the pinned image and runs
 `ParseSamples.java` with the runner's Java 17 and Flink's jars on the class

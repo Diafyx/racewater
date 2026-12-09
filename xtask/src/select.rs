@@ -20,11 +20,12 @@ pub(crate) const GROUPS: [&str; 6] = ["ci", "build", "rust", "flink", "docs", "r
 
 /// The groups that select each job, besides the shared ones. `docs` and
 /// `repo` select no job of their own: `lint` checks them.
-const JOBS: [(&str, &[&str]); 4] = [
+const JOBS: [(&str, &[&str]); 5] = [
     ("test", &["rust"]),
     ("coverage", &["rust"]),
     ("deny", &["rust"]),
     ("flink-syntax", &["flink"]),
+    ("flink-cases", &["flink"]),
 ];
 
 /// Runs on every event.
@@ -171,7 +172,7 @@ mod tests {
     }
 
     #[test]
-    fn syntax_sample_change_also_runs_flink_syntax() {
+    fn flink_change_also_runs_the_flink_jobs() {
         assert_eq!(
             running(&trigger("pull_request", "rust,flink", "")),
             [
@@ -180,7 +181,8 @@ mod tests {
                 "test",
                 "coverage",
                 "deny",
-                "flink-syntax"
+                "flink-syntax",
+                "flink-cases"
             ]
         );
     }
@@ -194,6 +196,7 @@ mod tests {
             "coverage",
             "deny",
             "flink-syntax",
+            "flink-cases",
         ];
         assert_eq!(running(&trigger("pull_request", "ci", "")), all);
         assert_eq!(running(&trigger("pull_request", "build", "")), all);
@@ -206,7 +209,14 @@ mod tests {
         assert_eq!(running(&full), all);
         assert_eq!(
             running(&trigger("push", "", "")),
-            ["lint", "test", "coverage", "deny", "flink-syntax"]
+            [
+                "lint",
+                "test",
+                "coverage",
+                "deny",
+                "flink-syntax",
+                "flink-cases"
+            ]
         );
     }
 
@@ -222,14 +232,14 @@ mod tests {
         assert_eq!(
             render(&select(&push).unwrap(), &[("macos-latest", "stable")]),
             concat!(
-                "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\nflink-syntax=true\n",
+                "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\nflink-syntax=true\nflink-cases=true\n",
                 r#"test-matrix=[{"os":"macos-latest","toolchain":"stable"}]"#,
                 "\nallowed-skips=pr-size\n",
             )
         );
         let docs = trigger("pull_request", "docs", "");
         let text = render(&select(&docs).unwrap(), &test_legs(&docs));
-        assert!(text.ends_with("allowed-skips=test,coverage,deny,flink-syntax\n"));
+        assert!(text.ends_with("allowed-skips=test,coverage,deny,flink-syntax,flink-cases\n"));
     }
 
     fn oses(trigger: &Trigger) -> Vec<&'static str> {

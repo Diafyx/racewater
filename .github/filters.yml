@@ -28,9 +28,10 @@ rust:
   - 'crates/**'
   - 'compat/**'
 flink:
-  # The syntax samples and the Flink setup that checks them with Apache
-  # Flink's own parser.
+  # The syntax samples, the cases and the Flink setup that the Flink jobs
+  # check them with.
   - 'compat/syntax/**'
+  - 'compat/cases/**'
   - 'compat/flink/**'
 docs:
   - '**/*.md'

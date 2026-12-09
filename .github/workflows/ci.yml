@@ -58,6 +58,7 @@ jobs:
       coverage: ${{ steps.select.outputs.coverage }}
       deny: ${{ steps.select.outputs.deny }}
       flink-syntax: ${{ steps.select.outputs.flink-syntax }}
+      flink-cases: ${{ steps.select.outputs.flink-cases }}
       test-matrix: ${{ steps.select.outputs.test-matrix }}
       allowed-skips: ${{ steps.select.outputs.allowed-skips }}
     steps:
@@ -300,6 +301,35 @@ jobs:
           fi
           "$JAVA_HOME_17_X64/bin/java" -cp "${planner[0]}:$flink/lib/*" \
             compat/flink/ParseSamples.java compat/syntax/*.sql
+          # The check must also fail: a misspelled keyword must not parse.
+          echo "SELEC 1" > "$RUNNER_TEMP/not-sql.sql"
+          if "$JAVA_HOME_17_X64/bin/java" -cp "${planner[0]}:$flink/lib/*" \
+            compat/flink/ParseSamples.java "$RUNNER_TEMP/not-sql.sql"; then
+            echo "::error::ParseSamples.java accepted text that is not SQL"
+            exit 1
+          fi
+
+  # Runs every case in compat/cases/ on Apache Flink, as the Flink recorder
+  # does, and uploads the expected files it writes. It does not compare them
+  # with the committed files. See compat/cases/README.md.
+  flink-cases:
+    name: flink-cases
+    needs: changes
+    if: needs.changes.outputs.flink-cases == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Docker, curl and jq are on the runner image.
+      - run: compat/flink/record.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: flink-expected
+          path: compat/cases/*/expected.txt
+          retention-days: 14
 
   # Sets exactly one size/* label and fails a size/XXL pull request whose
   # "Why is this PR large?" section is empty.
@@ -349,7 +379,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, lint, test, coverage, deny, flink-syntax, pr-size]
+    needs: [changes, lint, test, coverage, deny, flink-syntax, flink-cases, pr-size]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

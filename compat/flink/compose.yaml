@@ -30,3 +30,19 @@ services:
         jobmanager.rpc.address: jobmanager
         taskmanager.numberOfTaskSlots: 1
         parallelism.default: 1
+
+  # The SQL client that runs one case and exits. The recorder starts it with
+  # `docker compose run` for each case; `up` leaves it out.
+  sql-client:
+    <<: *flink
+    profiles:
+      - client
+    command: bin/sql-client.sh
+    volumes:
+      - ../cases:/cases:ro
+      - ./init.sql:/opt/racewater/init.sql:ro
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        rest.address: jobmanager
+        parallelism.default: 1

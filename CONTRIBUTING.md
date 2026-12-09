@@ -96,6 +96,9 @@ versions if a local result differs from CI.
   The `flink-syntax` CI job parses every sample with Apache Flink's own
   parser, so a sample that is not valid Flink SQL fails CI. See
   `compat/flink/README.md`.
+- `compat/cases/` holds Flink SQL jobs with the rows that Apache Flink
+  produced for them, recorded in CI and never written by hand. See
+  `compat/cases/README.md` for the format and how to record a new case.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.
