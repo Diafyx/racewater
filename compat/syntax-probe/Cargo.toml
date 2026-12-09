@@ -1,0 +1,15 @@
+[package]
+name = "syntax-probe"
+description = "Measures how much Flink SQL syntax sqlparser-rs parses. Not published."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+sqlparser = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "xtask"]
+members = ["crates/*", "compat/syntax-probe", "xtask"]
 default-members = ["crates/*"]
 
 [workspace.package]
@@ -12,6 +12,10 @@ authors = ["The racewater Authors"]
 repository = "https://github.com/Diafyx/racewater"
 keywords = ["flink", "stream-processing", "sql", "streaming", "dataflow"]
 categories = ["database-implementations", "command-line-utilities"]
+
+[workspace.dependencies]
+# The crates choose their features: the probe needs only `std`.
+sqlparser = { version = "0.64.0", default-features = false }
 
 # CI turns every warning into an error (`-D warnings`), so these levels stay
 # at `warn` and local work is never blocked halfway through an edit.

@@ -21,7 +21,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='racewater' || @.name.value=='xtask')].version"
+          "jsonpath": "$.package[?(@.name.value=='racewater' || @.name.value=='syntax-probe' || @.name.value=='xtask')].version"
         }
       ]
     }
