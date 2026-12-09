@@ -13,6 +13,13 @@ name = "racewater"
 version = "0.0.0"
 
 [[package]]
+name = "racewater-sql"
+version = "0.0.0"
+dependencies = [
+ "sqlparser",
+]
+
+[[package]]
 name = "sqlparser"
 version = "0.64.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
