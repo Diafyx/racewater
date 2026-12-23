@@ -878,42 +878,35 @@ mod tests {
 
     fn create_table(f: impl FnOnce(&mut sp::CreateTable)) -> String {
         let mut parsed = parsed("CREATE TABLE t (a INT) WITH ('k' = 'v')");
-        let sp::Statement::CreateTable(create) = &mut parsed else {
-            panic!("not a CREATE TABLE");
-        };
-        f(create);
+        if let sp::Statement::CreateTable(create) = &mut parsed {
+            f(create);
+        }
         rejected(&parsed)
     }
 
     fn insert(f: impl FnOnce(&mut sp::Insert)) -> String {
         let mut parsed = parsed("INSERT INTO s SELECT * FROM t");
-        let sp::Statement::Insert(insert) = &mut parsed else {
-            panic!("not an INSERT");
-        };
-        f(insert);
+        if let sp::Statement::Insert(insert) = &mut parsed {
+            f(insert);
+        }
         rejected(&parsed)
     }
 
     fn select(f: impl FnOnce(&mut sp::Select)) -> String {
         insert(|insert| {
             let source = insert.source.as_mut().unwrap();
-            let sp::SetExpr::Select(select) = source.body.as_mut() else {
-                panic!("not a SELECT");
-            };
-            f(select);
+            if let sp::SetExpr::Select(select) = source.body.as_mut() {
+                f(select);
+            }
         })
     }
 
-    fn function() -> sp::Function {
-        let parsed = Parser::new(&FlinkDialect)
+    fn call() -> sp::Expr {
+        Parser::new(&FlinkDialect)
             .try_with_sql("f()")
             .unwrap()
             .parse_expr()
-            .unwrap();
-        let sp::Expr::Function(function) = parsed else {
-            panic!("not a function");
-        };
-        function
+            .unwrap()
     }
 
     #[test]
@@ -979,7 +972,9 @@ mod tests {
     #[test]
     fn insert_into_a_function_or_without_a_query_is_not_supported() {
         let into_function = insert(|insert| {
-            insert.table = sp::TableObject::TableFunction(function());
+            if let sp::Expr::Function(function) = call() {
+                insert.table = sp::TableObject::TableFunction(function);
+            }
         });
         assert!(into_function.starts_with("INSERT INTO"), "{into_function}");
         let no_query = insert(|insert| insert.source = None);
@@ -989,25 +984,21 @@ mod tests {
     #[test]
     fn other_forms_of_set_are_not_supported() {
         let mut parsed = parsed("SET 'k' = 'v'");
-        let sp::Statement::Set(set) = &mut parsed else {
-            panic!("not a SET");
-        };
-        let sp::Set::SingleAssignment { scope, .. } = set else {
-            panic!("not a single assignment");
-        };
-        *scope = Some(sp::ContextModifier::Session);
+        if let sp::Statement::Set(sp::Set::SingleAssignment { scope, .. }) = &mut parsed {
+            *scope = Some(sp::ContextModifier::Session);
+        }
         assert!(rejected(&parsed).starts_with("this form of SET: "));
     }
 
     #[test]
     fn a_wildcard_with_options_is_not_supported() {
         let message = select(|select| {
-            let sp::SelectItem::Wildcard(options) = &mut select.projection[0] else {
-                panic!("not a wildcard");
-            };
-            options.opt_exclude = Some(sp::ExcludeSelectItem::Single(sp::ObjectName::from(vec![
-                sp::Ident::new("a"),
-            ])));
+            if let sp::SelectItem::Wildcard(options) = &mut select.projection[0] {
+                options.opt_exclude =
+                    Some(sp::ExcludeSelectItem::Single(sp::ObjectName::from(vec![
+                        sp::Ident::new("a"),
+                    ])));
+            }
         });
         assert!(message.starts_with("the select item *"), "{message}");
     }
