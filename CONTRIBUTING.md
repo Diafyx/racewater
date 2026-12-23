@@ -62,10 +62,11 @@ versions if a local result differs from CI.
 | Command | What it runs |
 | --- | --- |
 | `cargo xtask check` | Lint, tests, coverage and cargo-deny: everything CI runs on a change to the code |
-| `cargo xtask lint` | rustfmt, clippy, rustdoc, typos, actionlint, zizmor, markdownlint, the link check, the filter guard, and the issue forms and Dependabot settings against their schemas |
+| `cargo xtask lint` | rustfmt, clippy, rustdoc, typos, actionlint, zizmor, markdownlint, the link check, the filter guard, the package check, and the issue forms and Dependabot settings against their schemas |
 | `cargo xtask test` | The workspace tests, with cargo-nextest |
 | `cargo xtask coverage` | The tests with coverage, and the 95% line gate. `--compare <REF>` also requires every changed line to run |
 | `cargo xtask deny` | cargo-deny: licenses, advisories, banned crates and sources |
+| `cargo xtask package-check` | Fails if a published crate's package lacks its README, LICENSE or NOTICE, or its crates.io metadata is incomplete. See [Adding a published crate](#adding-a-published-crate) |
 | `cargo xtask package` | `cargo package` for each published crate: what crates.io would receive, built from the committed files |
 | `cargo xtask links` | The relative links and anchors in the Markdown files, offline. `--compare <REF>` also requests the external links in the Markdown files changed since `REF` |
 | `cargo xtask msrv` | Prints the minimum supported Rust version |
@@ -102,6 +103,37 @@ versions if a local result differs from CI.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.
+
+## Adding a published crate
+
+Every crate in `crates/` is published to crates.io, and cargo packages only
+the files in the crate's own folder. A new crate, `crates/<folder>` with the
+package name `racewater-<name>`, needs:
+
+- **Its own `README.md`**: what the crate is for, in a few lines, with a link
+  to the project. crates.io shows it away from the repository, so use full
+  `https://github.com/Diafyx/racewater/...` links, not relative ones.
+- **Copies of the root `LICENSE` and `NOTICE`**:
+  `cp LICENSE NOTICE crates/<folder>/`. They must stay equal to the root
+  files: when a root file changes, copy it again.
+- **Its `Cargo.toml`**, following `crates/racewater/Cargo.toml`:
+  - `version`, `edition`, `rust-version`, `license`, `authors`, `repository`
+    and `keywords` with `.workspace = true`, and `[lints] workspace = true`
+  - a `description` of its own, and `readme = "README.md"`
+  - for a crate with a library, `documentation = "https://docs.rs/<package>"`
+  - `categories.workspace = true` for a library. A crate with a binary lists
+    its own categories, with `command-line-utilities`; a crate without one
+    must not list it
+  - no `homepage`: cargo asks for one only for a website other than the
+    repository and the docs
+- **Its package name in `release-please-config.json`**, in the `Cargo.lock`
+  jsonpath. A test fails without it.
+
+`cargo xtask package-check`, part of `cargo xtask lint`, lists each published
+crate's package with `cargo package --list` and fails if any of this is
+missing. A tool crate that is never published, such as
+`compat/syntax-probe`, has `publish = false` instead, and is named in
+`TOOL_CRATES` in `xtask/src/main.rs`; the check fails if the two disagree.
 
 ## Issues
 
