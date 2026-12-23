@@ -10,9 +10,8 @@ it the same SQL file you give Flink, with the same tables, connectors and
 settings, and it runs the job without a JVM.
 
 > [!WARNING]
-> racewater is at a very early stage. Nothing runs yet, and there is no
-> release. The repository holds the project setup while the first milestone is
-> built. Do not use it for real work.
+> racewater is at a very early stage. No job runs yet, and there is no
+> release. The first milestone is being built. Do not use it for real work.
 
 ## The compatibility promise
 
@@ -26,6 +25,38 @@ things:
 It never runs a query in a way that could give a different answer. The
 expected results come from running the same queries on real Flink, so the
 promise is tested, not assumed.
+
+## Usage
+
+There is no release yet, so build racewater from the repository with
+`cargo build --release`. The binary is `target/release/racewater`.
+
+`racewater check` reads a Flink SQL file and reports, statement by statement,
+whether racewater can read it:
+
+```sh
+racewater check job.sql
+```
+
+```text
+job.sql:1:1: ok: CREATE TABLE
+job.sql:7:14: not supported yet: the type TIMESTAMP(3)
+job.sql:12:1: ok: INSERT
+job.sql: 3 statements, 2 read, 1 not supported yet
+```
+
+Each line starts with the file, line and column of the statement, or of the
+part racewater does not support yet. The report goes to standard output and
+errors go to standard error. The exit status is:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | racewater read every statement |
+| 1 | Some statements are not supported yet |
+| 2 | The arguments are wrong, or the file cannot be read |
+
+`check` only parses the SQL for now. Later versions also report what the
+planner rejects. `racewater --help` lists the commands.
 
 ## Where it fits
 
