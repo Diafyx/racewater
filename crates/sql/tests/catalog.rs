@@ -314,7 +314,11 @@ fn every_case_creates_its_tables() {
     let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../compat/cases");
     let mut count = 0;
     for entry in fs::read_dir(cases).unwrap() {
-        let job = entry.unwrap().path().join("job.sql");
+        let case = entry.unwrap().path();
+        if !case.is_dir() {
+            continue;
+        }
+        let job = case.join("job.sql");
         let sql = fs::read_to_string(&job).unwrap();
         let mut catalog = Catalog::new();
         for statement in parse(&sql) {
