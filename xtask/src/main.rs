@@ -448,6 +448,8 @@ fn deny() -> Vec<Step> {
     let install = "cargo install cargo-deny --locked";
     vec![
         Step::new(CARGO, &["deny", "--locked", "check"]).install(install),
+        // cargo-deny reads deny.toml from the working directory, the
+        // workspace root, for the fuzz lock file too.
         Step::new(
             CARGO,
             &[
@@ -456,8 +458,6 @@ fn deny() -> Vec<Step> {
                 FUZZ_MANIFEST,
                 "--locked",
                 "check",
-                "--config",
-                "deny.toml",
             ],
         )
         .install(install),
@@ -1033,7 +1033,7 @@ mod tests {
             lines(&deny()),
             [
                 "cargo deny --locked check",
-                "cargo deny --manifest-path fuzz/Cargo.toml --locked check --config deny.toml",
+                "cargo deny --manifest-path fuzz/Cargo.toml --locked check",
             ]
         );
         assert_eq!(steps(&Task::Help, CI), Vec::<Step>::new());
