@@ -799,7 +799,7 @@ mod tests {
             .lines()
             .skip_while(|l| *l != "[workspace.dependencies]")
             .take_while(|l| !l.starts_with("[workspace.lints"))
-            .filter(|l| l.contains(" path = "));
+            .filter(|l| !l.starts_with('#') && l.contains(" path = "));
         for line in path_dependencies {
             assert!(
                 line.contains(&format!("version = {version}")),

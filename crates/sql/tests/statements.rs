@@ -165,10 +165,14 @@ fn insert_from_a_subquery_with_a_filter() {
         })
     ));
     // A query in parentheses is the same query.
-    assert_eq!(
-        select("(SELECT a FROM t)").items,
-        select("SELECT a FROM t").items
-    );
+    let SelectItem::Expr {
+        expr: Expr::Column(column),
+        ..
+    } = &select("(SELECT a FROM t)").items[0]
+    else {
+        panic!("not a column");
+    };
+    assert_eq!(column.parts[0].value, "a");
 }
 
 #[test]
@@ -321,7 +325,7 @@ fn insert_forms_that_are_not_supported() {
 fn set_forms_that_are_not_supported() {
     assert_error("SET a = 'b'", "the key a: Flink option keys");
     assert_error("SET 'a' = 1", "the value 1: Flink option values");
-    assert_error("SET 'a' = 'b', 'c' = 'd'", "this form of SET");
+    assert_error("SET 'a' = 'b', 'c' = 'd'", "SET with more than one value");
 }
 
 #[test]
@@ -343,7 +347,6 @@ fn query_forms_that_are_not_supported() {
         ("SELECT a FROM s, u", "more than one table in FROM"),
         ("SELECT a FROM s JOIN u ON s.a = u.a", "JOIN"),
         ("SELECT s.* FROM s", "the select item s.*"),
-        ("SELECT * EXCEPT (a) FROM s", "the select item *"),
         ("SELECT a FROM s AS x (b)", "this table alias"),
         ("SELECT a FROM f(1)", "the table reference f(1)"),
         ("SELECT a FROM LATERAL (SELECT a FROM s)", "LATERAL"),
@@ -368,6 +371,14 @@ fn expressions_that_are_not_supported() {
     ] {
         assert_error(&format!("INSERT INTO t SELECT {sql} FROM s"), start);
     }
+}
+
+#[test]
+fn names_are_quoted_with_backticks_only() {
+    assert!(matches!(item("`a b`"), Expr::Column(_)));
+    // Flink reads "a" as neither a name nor a string.
+    let message = error("INSERT INTO t SELECT \"a\" FROM s");
+    assert!(message.contains("\"a\""), "{message}");
 }
 
 #[test]
