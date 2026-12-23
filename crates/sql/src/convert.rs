@@ -851,3 +851,196 @@ fn function(function: &sp::Function, span: Span) -> Result<Expr> {
         span,
     })
 }
+
+/// Branches that no Flink SQL text reaches through `FlinkDialect`, so each
+/// test takes a parsed statement and changes one sqlparser node.
+#[cfg(test)]
+mod tests {
+    use sqlparser::ast as sp;
+    use sqlparser::parser::Parser;
+
+    use super::{data_type, expr, ident, object_name, statement, table_option};
+    use crate::dialect::FlinkDialect;
+    use crate::span::{Location, Span};
+
+    const SPAN: Span = Span::new(Location::new(1, 1), Location::new(1, 1));
+
+    fn parsed(sql: &str) -> sp::Statement {
+        Parser::parse_sql(&FlinkDialect, sql).unwrap().remove(0)
+    }
+
+    fn rejected(statement: &sp::Statement) -> String {
+        super::statement(statement, SPAN)
+            .unwrap_err()
+            .message()
+            .to_owned()
+    }
+
+    fn create_table(f: impl FnOnce(&mut sp::CreateTable)) -> String {
+        let mut parsed = parsed("CREATE TABLE t (a INT) WITH ('k' = 'v')");
+        let sp::Statement::CreateTable(create) = &mut parsed else {
+            panic!("not a CREATE TABLE");
+        };
+        f(create);
+        rejected(&parsed)
+    }
+
+    fn insert(f: impl FnOnce(&mut sp::Insert)) -> String {
+        let mut parsed = parsed("INSERT INTO s SELECT * FROM t");
+        let sp::Statement::Insert(insert) = &mut parsed else {
+            panic!("not an INSERT");
+        };
+        f(insert);
+        rejected(&parsed)
+    }
+
+    fn select(f: impl FnOnce(&mut sp::Select)) -> String {
+        insert(|insert| {
+            let source = insert.source.as_mut().unwrap();
+            let sp::SetExpr::Select(select) = source.body.as_mut() else {
+                panic!("not a SELECT");
+            };
+            f(select);
+        })
+    }
+
+    fn function() -> sp::Function {
+        let parsed = Parser::new(&FlinkDialect)
+            .try_with_sql("f()")
+            .unwrap()
+            .parse_expr()
+            .unwrap();
+        let sp::Expr::Function(function) = parsed else {
+            panic!("not a function");
+        };
+        function
+    }
+
+    #[test]
+    fn names_in_other_quotes_are_not_supported() {
+        let error = ident(&sp::Ident::with_quote('"', "a"), SPAN).unwrap_err();
+        assert_eq!(error.message(), "the name \"a\"");
+        let compound = sp::Expr::CompoundIdentifier(vec![
+            sp::Ident::new("t"),
+            sp::Ident::with_quote('"', "a"),
+        ]);
+        assert_eq!(
+            expr(&compound, SPAN).unwrap_err().message(),
+            "the name \"a\""
+        );
+    }
+
+    #[test]
+    fn a_name_made_by_a_function_is_not_supported() {
+        let name = sp::ObjectName(vec![sp::ObjectNamePart::Function(
+            sp::ObjectNamePartFunction {
+                name: sp::Ident::new("IDENTIFIER"),
+                args: Vec::new(),
+            },
+        )]);
+        let error = object_name(&name, SPAN).unwrap_err();
+        assert!(error.message().starts_with("the name IDENTIFIER"));
+    }
+
+    #[test]
+    fn hive_skew_and_other_table_options_are_not_supported() {
+        let skewed = create_table(|create| {
+            create.hive_distribution = sp::HiveDistributionStyle::SKEWED {
+                columns: Vec::new(),
+                on: Vec::new(),
+                stored_as_directories: false,
+            };
+        });
+        assert_eq!(skewed, "SKEWED BY");
+        let plain = create_table(|create| {
+            create.table_options = sp::CreateTableOptions::Plain(Vec::new());
+        });
+        assert!(plain.starts_with("the table options"), "{plain}");
+        assert!(plain.ends_with("Flink uses WITH ('key' = 'value')"));
+    }
+
+    #[test]
+    fn an_option_that_is_not_a_pair_is_not_supported() {
+        let option = sp::SqlOption::Ident(sp::ObjectName::from(vec![sp::Ident::new("HEAP")]));
+        let error = table_option(&option, SPAN).unwrap_err();
+        assert_eq!(error.message(), "the option HEAP");
+    }
+
+    #[test]
+    fn other_decimal_scales_and_lengths_are_not_supported() {
+        let negative = sp::DataType::Decimal(sp::ExactNumberInfo::PrecisionAndScale(10, -2));
+        let error = data_type(&negative, SPAN).unwrap_err();
+        assert!(error.message().starts_with("the type DECIMAL"));
+        let max = sp::DataType::Varchar(Some(sp::CharacterLength::Max));
+        let error = data_type(&max, SPAN).unwrap_err();
+        assert!(error.message().starts_with("the type VARCHAR"));
+    }
+
+    #[test]
+    fn insert_into_a_function_or_without_a_query_is_not_supported() {
+        let into_function = insert(|insert| {
+            insert.table = sp::TableObject::TableFunction(function());
+        });
+        assert!(into_function.starts_with("INSERT INTO"), "{into_function}");
+        let no_query = insert(|insert| insert.source = None);
+        assert_eq!(no_query, "INSERT without a query");
+    }
+
+    #[test]
+    fn other_forms_of_set_are_not_supported() {
+        let mut parsed = parsed("SET 'k' = 'v'");
+        let sp::Statement::Set(set) = &mut parsed else {
+            panic!("not a SET");
+        };
+        let sp::Set::SingleAssignment { scope, .. } = set else {
+            panic!("not a single assignment");
+        };
+        *scope = Some(sp::ContextModifier::Session);
+        assert!(rejected(&parsed).starts_with("this form of SET: "));
+    }
+
+    #[test]
+    fn a_wildcard_with_options_is_not_supported() {
+        let message = select(|select| {
+            let sp::SelectItem::Wildcard(options) = &mut select.projection[0] else {
+                panic!("not a wildcard");
+            };
+            options.opt_exclude = Some(sp::ExcludeSelectItem::Single(sp::ObjectName::from(vec![
+                sp::Ident::new("a"),
+            ])));
+        });
+        assert!(message.starts_with("the select item *"), "{message}");
+    }
+
+    #[test]
+    fn other_table_references_are_not_supported() {
+        let message = select(|select| {
+            let table = select.from[0].clone();
+            select.from[0].relation = sp::TableFactor::NestedJoin {
+                table_with_joins: Box::new(table),
+                alias: None,
+            };
+        });
+        assert!(message.starts_with("the table reference"), "{message}");
+    }
+
+    #[test]
+    fn other_unary_operators_are_not_supported() {
+        let not = sp::Expr::UnaryOp {
+            op: sp::UnaryOperator::BitwiseNot,
+            expr: Box::new(sp::Expr::Identifier(sp::Ident::new("a"))),
+        };
+        assert!(expr(&not, SPAN).is_err());
+    }
+
+    #[test]
+    fn every_statement_has_its_span() {
+        for sql in [
+            "CREATE TABLE t (a INT) WITH ('k' = 'v')",
+            "INSERT INTO s SELECT * FROM t",
+            "SET 'k' = 'v'",
+        ] {
+            assert_eq!(statement(&parsed(sql), SPAN).unwrap().span(), SPAN, "{sql}");
+        }
+    }
+}

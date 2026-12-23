@@ -130,8 +130,39 @@ fn parse_one(tokens: Vec<TokenWithSpan>) -> Parsed {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_statements;
+    use sqlparser::tokenizer::{Token, TokenWithSpan};
+
+    use super::{parse_statements, split, statement_span};
     use crate::span::{Location, Span};
+
+    #[test]
+    fn an_end_of_file_token_is_not_part_of_a_statement() {
+        let tokens = vec![
+            TokenWithSpan::wrap(Token::make_keyword("SELECT")),
+            TokenWithSpan::wrap(Token::EOF),
+        ];
+        let statements = split(tokens);
+        assert_eq!(statements.len(), 1);
+        assert_eq!(statements[0].len(), 1);
+    }
+
+    #[test]
+    fn tokens_without_positions_start_the_file() {
+        let start = Location::new(1, 1);
+        assert_eq!(statement_span(&[]), Span::new(start, start));
+    }
+
+    #[test]
+    fn a_statement_nested_too_deeply_is_one_error() {
+        let sql = format!("SELECT {}1{}", "(".repeat(100), ")".repeat(100));
+        let parsed = parse_statements(&sql);
+        assert_eq!(parsed.len(), 1);
+        let error = parsed[0].clone().unwrap_err();
+        assert_eq!(
+            error.message(),
+            "racewater cannot parse this statement (sqlparser: the statement is nested too deeply)"
+        );
+    }
 
     fn spans(sql: &str) -> Vec<Span> {
         parse_statements(sql)
