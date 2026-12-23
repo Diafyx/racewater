@@ -9,6 +9,7 @@ mod coverage;
 mod filters;
 mod hygiene;
 mod json;
+mod packages;
 mod pr_size;
 mod select;
 mod step;
@@ -30,8 +31,9 @@ Usage: cargo xtask <COMMAND> [OPTIONS]
 Commands:
   check          lint, test, coverage and deny: what CI runs on a change to the code
   lint           rustfmt, clippy, rustdoc, typos, actionlint, zizmor, markdownlint,
-                 the links in the Markdown files, check-filters, and the issue
-                 forms and the Dependabot settings against their schemas
+                 the links in the Markdown files, check-filters, package-check,
+                 and the issue forms and the Dependabot settings against their
+                 schemas
   test           the workspace tests, with cargo-nextest
   coverage       the tests with coverage, and the 95% line gate
                    --compare <REF>  also require every changed line to run
@@ -43,6 +45,8 @@ Commands:
 
 Used by the commands above and by CI:
   check-filters  fail if a tracked file matches no group in .github/filters.yml
+  package-check  fail if a published crate's package lacks its README.md,
+                 LICENSE or NOTICE, or its crates.io metadata is incomplete
   markdown       markdownlint on the tracked Markdown files
   links          lychee, offline: the relative links and anchors in the tracked
                  Markdown files
@@ -95,6 +99,7 @@ enum Task {
     Package,
     Msrv,
     CheckFilters,
+    PackageCheck,
     Markdown,
     Links {
         compare: Option<String>,
@@ -189,6 +194,7 @@ impl Task {
             "package" => none(Self::Package),
             "msrv" => none(Self::Msrv),
             "check-filters" => none(Self::CheckFilters),
+            "package-check" => none(Self::PackageCheck),
             "markdown" => none(Self::Markdown),
             "help" | "-h" | "--help" => none(Self::Help),
             "coverage" => {
@@ -281,6 +287,7 @@ fn lint(ctx: Ctx) -> Vec<Step> {
     };
     vec![
         Step::new(XTASK, &["check-filters"]),
+        Step::new(XTASK, &["package-check"]),
         Step::new(CARGO, &["fmt", "--all", "--check"]),
         Step::new(
             CARGO,
@@ -325,7 +332,8 @@ fn lint(ctx: Ctx) -> Vec<Step> {
 }
 
 /// The workspace members that are tools, not product: never published and
-/// outside the coverage gate.
+/// outside the coverage gate. `package-check` fails unless these are exactly
+/// the crates with `publish = false`.
 const TOOL_CRATES: [&str; 2] = ["xtask", "syntax-probe"];
 
 /// `--exclude` for each tool crate.
@@ -536,6 +544,7 @@ fn main() -> ExitCode {
             };
         }
         Task::CheckFilters => return finish(filters::check()),
+        Task::PackageCheck => return finish(packages::check()),
         Task::Markdown => return finish(markdown()),
         Task::Links { compare } => return finish(links(compare.as_deref())),
         Task::DiffCoverage { compare } => return finish(coverage::check(compare)),
@@ -598,6 +607,7 @@ mod tests {
         assert_eq!(parse(&["package"]), Ok(Task::Package));
         assert_eq!(parse(&["msrv"]), Ok(Task::Msrv));
         assert_eq!(parse(&["check-filters"]), Ok(Task::CheckFilters));
+        assert_eq!(parse(&["package-check"]), Ok(Task::PackageCheck));
         assert_eq!(parse(&["markdown"]), Ok(Task::Markdown));
         assert_eq!(parse(&["links"]), Ok(Task::Links { compare: None }));
         assert_eq!(parse(&["coverage"]), Ok(Task::Coverage { compare: None }));
@@ -708,6 +718,7 @@ mod tests {
             lines(&lint(LOCAL)),
             [
                 "xtask check-filters",
+                "xtask package-check",
                 "cargo fmt --all --check",
                 "cargo clippy --workspace --all-targets --locked -- -D warnings",
                 "RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps --locked",

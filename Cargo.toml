@@ -11,7 +11,12 @@ license = "Apache-2.0"
 authors = ["The racewater Authors"]
 repository = "https://github.com/Diafyx/racewater"
 keywords = ["flink", "stream-processing", "sql", "streaming", "dataflow"]
-categories = ["database-implementations", "command-line-utilities"]
+# A crate with a binary adds "command-line-utilities" in its own manifest.
+categories = ["database-implementations"]
+# Not inherited, because each crate has its own: description, readme (the
+# crate's README.md), documentation (https://docs.rs/<name>, for a crate with
+# a library). No homepage: cargo asks for one only for a website other than
+# the repository and the docs. `cargo xtask package-check` checks them all.
 
 [workspace.dependencies]
 # The crates choose their features: the probe needs only `std`.
