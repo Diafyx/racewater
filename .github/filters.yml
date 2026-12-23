@@ -33,6 +33,12 @@ flink:
   - 'compat/syntax/**'
   - 'compat/cases/**'
   - 'compat/flink/**'
+fuzz:
+  # The cargo-fuzz targets, a workspace of their own with its own Cargo.lock,
+  # and the parser they call. `fuzz-check` builds them; `deny` checks their
+  # dependencies.
+  - 'fuzz/**'
+  - 'crates/sql/**'
 docs:
   - '**/*.md'
   - 'docs/**'

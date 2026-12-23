@@ -1,0 +1,48 @@
+# The cargo-fuzz targets of racewater. Run them with `cargo xtask fuzz`; see
+# CONTRIBUTING.md. Never published.
+#
+# This crate is a workspace of its own, as cargo-fuzz sets it up, so the
+# workspace commands never build libFuzzer. It has its own Cargo.lock, which
+# release-please and Dependabot also update.
+[package]
+name = "racewater-fuzz"
+description = "cargo-fuzz targets for racewater. Not published."
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+racewater-sql = { path = "../crates/sql" }
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]
+
+# The lints of the main workspace, which this crate cannot inherit.
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+unwrap_used = "warn"
+expect_used = "warn"

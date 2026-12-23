@@ -59,6 +59,7 @@ jobs:
       deny: ${{ steps.select.outputs.deny }}
       flink-syntax: ${{ steps.select.outputs.flink-syntax }}
       flink-cases: ${{ steps.select.outputs.flink-cases }}
+      fuzz-check: ${{ steps.select.outputs.fuzz-check }}
       test-matrix: ${{ steps.select.outputs.test-matrix }}
       allowed-skips: ${{ steps.select.outputs.allowed-skips }}
     steps:
@@ -331,6 +332,31 @@ jobs:
           path: compat/cases/*/expected.txt
           retention-days: 14
 
+  # The cargo-fuzz target in fuzz/, a workspace of its own, checked with the
+  # stable toolchain: rustfmt and clippy. A change to the parser that breaks
+  # the target fails here, not in the nightly Fuzz workflow (fuzz.yml).
+  fuzz-check:
+    name: fuzz-check
+    needs: changes
+    if: needs.changes.outputs.fuzz-check == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-fuzz-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'fuzz/Cargo.lock', 'rust-toolchain.toml') }}
+      - run: cargo xtask fuzz-check
+
   # Sets exactly one size/* label and fails a size/XXL pull request whose
   # "Why is this PR large?" section is empty.
   pr-size:
@@ -379,7 +405,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, lint, test, coverage, deny, flink-syntax, flink-cases, pr-size]
+    needs: [changes, lint, test, coverage, deny, flink-syntax, flink-cases, fuzz-check, pr-size]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
