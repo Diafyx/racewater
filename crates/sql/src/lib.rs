@@ -9,17 +9,22 @@
 //! result is converted to racewater's tree, which holds only what racewater
 //! supports (ADR 0007).
 //!
+//! [`catalog::Catalog`] keeps the tables that `CREATE TABLE` statements
+//! create, with the Arrow type of each column ([`types::SqlType`]).
+//!
 //! [sqlparser-rs]: https://github.com/apache/datafusion-sqlparser-rs
 
 pub mod ast;
+pub mod catalog;
 mod convert;
 mod dialect;
 mod error;
 mod span;
 mod split;
+pub mod types;
 
 pub use dialect::FlinkDialect;
-pub use error::Error;
+pub use error::{Error, ErrorKind};
 pub use span::{Location, Span};
 
 /// Parses every statement in `sql`, in order.

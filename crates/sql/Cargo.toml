@@ -1,6 +1,6 @@
 [package]
 name = "racewater-sql"
-description = "Flink SQL parser of racewater: the Flink dialect and racewater's syntax tree"
+description = "Flink SQL parser and catalog of racewater: the Flink dialect, racewater's syntax tree and the table catalog"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+arrow-schema.workspace = true
 sqlparser = { workspace = true, features = ["std"] }
 
 [lints]
