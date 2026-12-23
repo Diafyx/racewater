@@ -26,6 +26,19 @@ the Flink version (`# flink:`) and the image with its digest (`# image:`).
 Then come the rows, as the print sink wrote them, for example
 `+I[1, abc, null]`.
 
+## Comparing
+
+`compat/compare` is the tool crate that checks racewater's rows against an
+`expected.txt`. It reads the file strictly: the three header lines must be
+exactly what the recorder writes, and every later line must be a print row.
+It compares the rows of an append-only query as a multiset, as DESIGN
+section 3 asks: the order is ignored, a repeated row must appear as often on
+both sides, and rows are compared as text, spaces included. On a difference
+it lists the missing rows (printed by Flink, not by racewater) and the extra
+rows (printed by racewater, not by Flink), each with a count. Updating
+queries are not compared yet, so it refuses expected rows that are not
+inserts (`+I`).
+
 ## Recording
 
 `compat/flink/record.sh` runs every case on the Flink session cluster of

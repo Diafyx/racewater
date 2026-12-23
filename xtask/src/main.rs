@@ -326,7 +326,7 @@ fn lint(ctx: Ctx) -> Vec<Step> {
 
 /// The workspace members that are tools, not product: never published and
 /// outside the coverage gate.
-const TOOL_CRATES: [&str; 2] = ["xtask", "syntax-probe"];
+const TOOL_CRATES: [&str; 3] = ["xtask", "syntax-probe", "compare"];
 
 /// `--exclude` for each tool crate.
 fn exclude_tools() -> Vec<&'static str> {
@@ -748,7 +748,9 @@ mod tests {
     fn package_leaves_out_the_tools() {
         assert_eq!(
             lines(&package()),
-            ["cargo package --locked --workspace --exclude xtask --exclude syntax-probe"]
+            [
+                "cargo package --locked --workspace --exclude xtask --exclude syntax-probe --exclude compare"
+            ]
         );
     }
 
@@ -785,6 +787,7 @@ mod tests {
         }
         let mut manifests = vec![
             root.join("xtask/Cargo.toml"),
+            root.join("compat/compare/Cargo.toml"),
             root.join("compat/syntax-probe/Cargo.toml"),
         ];
         for entry in fs::read_dir(root.join("crates")).unwrap() {
@@ -832,6 +835,7 @@ mod tests {
         let has = |pair: [&str; 2]| step.args.windows(2).any(|w| w == pair);
         assert!(has(["--exclude", "xtask"]));
         assert!(has(["--exclude", "syntax-probe"]));
+        assert!(has(["--exclude", "compare"]));
         assert!(has(["--fail-under-lines", MIN_LINE_COVERAGE]));
         assert!(has(["--output-path", LCOV_PATH]));
         assert_eq!(coverage(CI, None)[0].env, [("NEXTEST_PROFILE", "ci")]);
