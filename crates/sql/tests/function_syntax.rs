@@ -471,6 +471,11 @@ fn forms_flink_does_not_take() {
             1,
         ),
         (
+            "OVERLAY(s, 'x', 2)",
+            "OVERLAY(s, r, n): Flink writes OVERLAY(s PLACING r FROM n)",
+            1,
+        ),
+        (
             "SUBSTRING(s)",
             "SUBSTRING without a start: Flink writes SUBSTRING(x FROM start)",
             11,
@@ -491,7 +496,6 @@ fn forms_flink_does_not_take() {
         "TRIM(BOTH)",
         "TRIM(s, 'x')",
         "SUBSTR(s FROM 2)",
-        "OVERLAY(s, 'x', 2)",
         "a BETWEEN SYMMETRIC 1",
         "POSITION('a' IN s FROM 2)",
         "CASE a WHEN 1, 2 THEN 3 END",
