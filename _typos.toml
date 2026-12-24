@@ -9,6 +9,8 @@ extend-exclude = [
   "compat/floats/values.txt",
 ]
 
-# "BOOLEANs", the plural of the type name, splits into BOOLEA and Ns.
 [default.extend-words]
+# "BOOLEANs", the plural of the type name, splits into BOOLEA and Ns.
 BOOLEA = "BOOLEA"
+# Base64 test vectors from RFC 4648.
+fo = "fo"
