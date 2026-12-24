@@ -13,3 +13,6 @@ CHANGELOG.md linguist-generated=true
 # What Java's case mapping gives for UPPER and LOWER, made by CI
 # (crates/functions/src/string/case.rs).
 crates/functions/src/string/java17.txt linguist-generated=true
+# What Java's regular expressions give for the probes of
+# crates/functions/src/pattern/probes.txt, made by CI.
+crates/functions/src/pattern/java17-regex.txt linguist-generated=true

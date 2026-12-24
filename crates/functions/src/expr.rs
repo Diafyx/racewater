@@ -9,6 +9,7 @@ use racewater_sql::ast::{self, BinaryOp, Expr, Literal, UnaryOp};
 use racewater_sql::types::{MAX_DECIMAL_PRECISION, SqlType};
 use racewater_sql::{Error, Span};
 
+use crate::pattern::{PatternFunction, PatternMatcher};
 use crate::rules::{self, ArithmeticOp, ComparisonOp};
 use crate::string::StringFunction;
 
@@ -94,6 +95,15 @@ pub enum ExprKind {
         /// The operands, in order.
         args: Vec<TypedExpr>,
     },
+    /// A pattern function, such as `s LIKE 'a%'` or `REGEXP(s, 'a+')`.
+    Pattern {
+        /// The function.
+        function: PatternFunction,
+        /// The operands, in order, the pattern among them.
+        args: Vec<TypedExpr>,
+        /// The pattern, translated while binding.
+        matcher: PatternMatcher,
+    },
 }
 
 impl TypedExpr {
@@ -138,7 +148,7 @@ impl TypedExpr {
             | ExprKind::And(left, right)
             | ExprKind::Or(left, right)
             | ExprKind::NullIf(left, right) => vec![left, right],
-            ExprKind::String { args, .. } => args.iter().collect(),
+            ExprKind::String { args, .. } | ExprKind::Pattern { args, .. } => args.iter().collect(),
         }
     }
 }
@@ -226,8 +236,9 @@ impl ColumnLookup for Columns {
 ///
 /// A column that does not exist, operands that Flink rejects, and every
 /// part whose Flink behaviour racewater does not follow yet, such as a
-/// function call other than `NULLIF`, the special syntax of the other
-/// built-in functions (`CASE`, `LIKE`, `IN` and the like),
+/// function call other than `NULLIF`, the string and the pattern
+/// functions, the special syntax of the other built-in functions (`CASE`,
+/// `IN` and the like), a pattern that is not a string literal,
 /// `NULL` outside `CAST(NULL AS type)`, or a constant
 /// expression that fails when computed (Flink computes those while
 /// planning).
@@ -279,6 +290,8 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
                 nullif(args, *span, columns)?
             } else if let Some(typed) = crate::string::bind_function(name, args, *span, columns)? {
                 typed
+            } else if let Some(typed) = crate::pattern::bind_function(name, args, *span, columns)? {
+                typed
             } else {
                 return Err(Error::not_supported(
                     *span,
@@ -290,8 +303,7 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
         // lands; each family replaces its own arm.
         Expr::TryCast { span, .. } => return not_yet(*span, "TRY_CAST"),
         Expr::Case { span, .. } => return not_yet(*span, "CASE"),
-        Expr::Like { span, .. } => return not_yet(*span, "LIKE"),
-        Expr::SimilarTo { span, .. } => return not_yet(*span, "SIMILAR TO"),
+        Expr::Like { .. } | Expr::SimilarTo { .. } => crate::pattern::bind_syntax(expr, columns)?,
         Expr::InList { span, .. } => return not_yet(*span, "IN"),
         Expr::Between { span, .. } => return not_yet(*span, "BETWEEN"),
         Expr::IsDistinctFrom { span, .. } => return not_yet(*span, "IS DISTINCT FROM"),

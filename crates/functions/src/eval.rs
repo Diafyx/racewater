@@ -152,13 +152,30 @@ fn compute(expr: &TypedExpr, columns: &[ArrayRef], active: &[bool]) -> Result<Va
                 .collect()
         }
         ExprKind::String { function, args } => {
-            let values = args
-                .iter()
-                .map(|arg| compute(arg, columns, active))
-                .collect::<Result<Vec<_>, EvalError>>()?;
-            crate::string::evaluate(*function, args, &values, active)
+            crate::string::evaluate(*function, args, &operands(args, columns, active)?, active)
         }
+        ExprKind::Pattern {
+            function,
+            args,
+            matcher,
+        } => crate::pattern::evaluate(
+            *function,
+            matcher,
+            &operands(args, columns, active)?,
+            active,
+        ),
     }
+}
+
+/// The values of each of `args`.
+fn operands(
+    args: &[TypedExpr],
+    columns: &[ArrayRef],
+    active: &[bool],
+) -> Result<Vec<Values>, EvalError> {
+    args.iter()
+        .map(|arg| compute(arg, columns, active))
+        .collect()
 }
 
 /// `f` on each active row where both operands are not `NULL`.

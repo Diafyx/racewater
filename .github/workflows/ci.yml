@@ -335,9 +335,13 @@ jobs:
   # Runs compat/flink/CaseMappingResults.java with the Java of the pinned
   # Flink image: what String.toUpperCase() and toLowerCase() give for every
   # Unicode code point, which Flink's UPPER and LOWER use outside ASCII.
-  # Fails if the output differs from crates/functions/src/string/java17.txt,
-  # and uploads it as the java-strings artifact. See
-  # crates/functions/src/string/case.rs.
+  # Also runs compat/flink/RegexResults.java on the probes of
+  # crates/functions/src/pattern/probes.txt: what Java's regular expressions
+  # give for them, which racewater's translation must match.
+  # Fails if an output differs from crates/functions/src/string/java17.txt
+  # or crates/functions/src/pattern/java17-regex.txt, and uploads both as
+  # the java-strings artifact. See crates/functions/src/string/case.rs and
+  # crates/functions/src/pattern/tests.rs.
   java-strings:
     name: java-strings
     needs: changes
@@ -349,7 +353,7 @@ jobs:
         with:
           persist-credentials: false
       # The image has a Java runtime only, so the runner's Java 17 compiles
-      # CaseMappingResults.java first. The results come from the image's
+      # CaseMappingResults.java and RegexResults.java first. The results come from the image's
       # Java, with its default locale, as Flink runs.
       - name: Compute the results with the Java of the Flink image
         run: |
@@ -359,25 +363,37 @@ jobs:
             exit 1
           fi
           mkdir "$RUNNER_TEMP/classes" "$RUNNER_TEMP/java-strings"
-          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" compat/flink/CaseMappingResults.java
+          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" \
+            compat/flink/CaseMappingResults.java compat/flink/RegexResults.java
           docker run --rm --entrypoint java "$image" -version
           docker run --rm --entrypoint java \
             -v "$RUNNER_TEMP/classes:/classes:ro" \
             "$image" -cp /classes CaseMappingResults \
             > "$RUNNER_TEMP/java-strings/java17.txt"
+          docker run --rm --entrypoint java \
+            -v "$RUNNER_TEMP/classes:/classes:ro" \
+            -v "$GITHUB_WORKSPACE/crates/functions/src/pattern:/pattern:ro" \
+            "$image" -cp /classes RegexResults /pattern/probes.txt \
+            > "$RUNNER_TEMP/java-strings/java17-regex.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: java-strings
-          path: ${{ runner.temp }}/java-strings/java17.txt
+          path: |
+            ${{ runner.temp }}/java-strings/java17.txt
+            ${{ runner.temp }}/java-strings/java17-regex.txt
           retention-days: 14
-      - name: Compare with crates/functions/src/string/java17.txt
+      - name: Compare with the committed results
         run: |
-          committed=crates/functions/src/string/java17.txt
-          if ! diff -q "$committed" "$RUNNER_TEMP/java-strings/java17.txt"; then
-            diff -u "$committed" "$RUNNER_TEMP/java-strings/java17.txt" | head -n 100
-            echo "::error::Java gives other results than $committed: commit java17.txt from the java-strings artifact of this run"
-            exit 1
-          fi
+          failed=0
+          for committed in crates/functions/src/string/java17.txt crates/functions/src/pattern/java17-regex.txt; do
+            file=$(basename "$committed")
+            if ! diff -q "$committed" "$RUNNER_TEMP/java-strings/$file"; then
+              diff -u "$committed" "$RUNNER_TEMP/java-strings/$file" | head -n 100
+              echo "::error::Java gives other results than $committed: commit $file from the java-strings artifact of this run"
+              failed=1
+            fi
+          done
+          exit "$failed"
 
   # Sets exactly one size/* label and fails a size/XXL pull request whose
   # "Why is this PR large?" section is empty.

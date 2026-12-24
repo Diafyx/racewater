@@ -5,9 +5,12 @@ extend-exclude = [
   "LICENSE",
   "package-lock.json",
   "crates/functions/src/string/java17.txt",
+  "crates/functions/src/pattern/java17-regex.txt",
 ]
 
 # Cut-off words in test data (LEFT, SUBSTRING and similar results).
 [default.extend-words]
 Hel = "Hel"
 Worl = "Worl"
+ba = "ba"
+caf = "caf"

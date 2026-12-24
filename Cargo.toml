@@ -20,6 +20,19 @@ arrow-array = { version = "60.1", default-features = false }
 arrow-schema = { version = "60.1", default-features = false }
 # The crates choose their features: the probe needs only `std`.
 sqlparser = { version = "0.64.0", default-features = false }
+# Of the Unicode tables, only the Perl classes, which `\b` needs in a
+# Unicode pattern: racewater spells out Java's classes itself
+# (crates/functions/src/pattern/java.rs), and takes `\b` on ASCII text only,
+# so no result depends on Rust's tables.
+regex = { version = "1.13.2", default-features = false, features = [
+  "std",
+  "perf-backtrack",
+  "perf-cache",
+  "perf-dfa",
+  "perf-inline",
+  "perf-onepass",
+  "unicode-perl",
+] }
 # A workspace crate that another one uses goes here as
 # `name = { version = "<workspace version>", path = "crates/<dir>" }`.
 # Publishing needs the `version`; release-please bumps it.

@@ -104,6 +104,12 @@ versions if a local result differs from CI.
   point, made by the `java-strings` CI job and never written by hand.
   racewater's `UPPER` and `LOWER` take their results from it. See
   `crates/functions/src/string/case.rs`.
+- `crates/functions/src/pattern/java17-regex.txt` holds what Java's
+  regular expressions give for the probes in
+  `crates/functions/src/pattern/probes.txt`, made by the same job and never
+  written by hand. A unit test checks that racewater's translation of each
+  probe gives the same matches. When you add a probe, commit the new file
+  from the `java-strings` artifact. See `crates/functions/src/pattern/tests.rs`.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.

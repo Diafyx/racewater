@@ -23,11 +23,13 @@
 //! Supported: column references; literals; `+ - * / %` and unary `-`;
 //! `= <> < <= > >=`; `AND`, `OR`, `NOT`; `IS [NOT] NULL`; `NULLIF`; and `CAST`
 //! between BOOLEAN, TINYINT, SMALLINT, INT, BIGINT, FLOAT, DOUBLE, DECIMAL,
-//! CHAR and VARCHAR; and the core string functions of [`StringFunction`],
-//! with `||`, `TRIM`, `POSITION`, `SUBSTRING` and `OVERLAY`.
+//! CHAR and VARCHAR; the core string functions of [`StringFunction`],
+//! with `||`, `TRIM`, `POSITION`, `SUBSTRING` and `OVERLAY`; and the
+//! pattern functions of [`PatternFunction`], with `LIKE` and `SIMILAR TO`,
+//! whose patterns must be string literals.
 //!
 //! The parser also reads the special syntax of Flink's other built-in
-//! functions (`CASE`, `LIKE`, `SIMILAR TO`, `IN`, `BETWEEN`,
+//! functions (`CASE`, `IN`, `BETWEEN`,
 //! `IS [NOT] DISTINCT FROM`, `IS [NOT] TRUE`/`FALSE`/`UNKNOWN` and
 //! `TRY_CAST`). [`bind`] reports each of them as not supported yet, at its
 //! position, until its function family is added.
@@ -38,10 +40,12 @@ mod error;
 mod eval;
 mod expr;
 mod java;
+mod pattern;
 pub mod rules;
 mod string;
 
 pub use error::{EvalError, EvalErrorKind};
 pub use eval::evaluate;
 pub use expr::{ColumnLookup, Columns, ExprKind, TypedExpr, Value, bind};
+pub use pattern::{PatternFunction, PatternMatcher};
 pub use string::StringFunction;
