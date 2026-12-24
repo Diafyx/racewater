@@ -361,6 +361,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "racewater-planner"
+version = "0.0.0"
+dependencies = [
+ "racewater-functions",
+ "racewater-plan",
+ "racewater-sql",
+]
+
+[[package]]
 name = "racewater-sql"
 version = "0.0.0"
 dependencies = [
