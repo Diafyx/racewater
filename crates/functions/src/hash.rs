@@ -12,11 +12,18 @@
 //!
 //! `FROM_BASE64` decodes as Java's basic decoder: a character outside the
 //! alphabet, a wrong number of `=` or a last group of one character fails
-//! the job. Two cases that Java's documentation leaves open are not
-//! supported yet: data after the padding, and a last character with bits
-//! that the bytes do not use. Flink keeps the decoded bytes even when they
-//! are not valid UTF-8, which a racewater string cannot hold, so such a
-//! row is not supported either, until racewater has the BYTES type.
+//! the job. A last character with bits that the bytes do not use is read
+//! as if those bits were zero, as Flink was recorded to do ('QR==' and
+//! 'QR' give 'A'). Data after the padding, which Java's documentation
+//! leaves open, is not supported yet. Flink keeps the decoded bytes even
+//! when they are not valid UTF-8, which a racewater string cannot hold, so
+//! such a row is not supported either, until racewater has the BYTES type.
+//!
+//! `SHA2` with a length that is a column of a source table asks Java on
+//! each row for the algorithm `"SHA-" + length`: 1 gives SHA-1, as Flink
+//! was recorded to do. Any length other than 1, 224, 256, 384 and 512 is
+//! not supported yet, and so is a length that is neither a literal nor a
+//! source column, which Flink may fold to a literal while planning.
 //!
 //! The forms that take bytes (BINARY and VARBINARY) wait for the BYTES type.
 //! `HEX` of an integer is a math function.
@@ -56,7 +63,8 @@ pub enum HashFunction {
     Sha384,
     /// `SHA512(s)`: CHAR(128).
     Sha512,
-    /// `SHA2(s, bits)`, with 224, 256, 384 or 512 bits: VARCHAR(128).
+    /// `SHA2(s, bits)`, with 224, 256, 384 or 512 bits (or 1, for SHA-1,
+    /// when the length is a source column): VARCHAR(128).
     Sha2,
     /// `TO_BASE64(s)`: STRING.
     ToBase64,
@@ -81,12 +89,13 @@ const NAMES: [(&str, HashFunction); 10] = [
 ];
 
 /// Java's basic Base64 decoder, once the padding is checked and taken off:
-/// no padding, and no unused bits set in the last character.
+/// no padding, and unused bits in the last character are ignored, as Flink
+/// was recorded to do.
 const DECODER: GeneralPurpose = GeneralPurpose::new(
     &alphabet::STANDARD,
     GeneralPurposeConfig::new()
         .with_decode_padding_mode(DecodePaddingMode::RequireNone)
-        .with_decode_allow_trailing_bits(false),
+        .with_decode_allow_trailing_bits(true),
 );
 
 impl HashFunction {
@@ -151,8 +160,9 @@ fn is_string(ty: SqlType) -> bool {
 ///
 /// What Flink rejects, such as a wrong number of arguments or an argument
 /// that is not a string, and what racewater does not follow yet: `SHA2`
-/// with a length that is not a literal, or with a literal length other than
-/// 224, 256, 384 or 512, on which Flink fails the job when it starts.
+/// with a literal length other than 224, 256, 384 or 512, on which Flink
+/// fails the job when it starts, or with a length that is neither a literal
+/// nor a column of a source table.
 pub(crate) fn bind(
     name: &Ident,
     args: &[Expr],
@@ -190,7 +200,7 @@ pub(crate) fn bind(
         ));
     }
     if function == HashFunction::Sha2 {
-        check_bits(&bound[1], span)?;
+        check_bits(&bound[1], span, columns)?;
     }
     Ok(Some(TypedExpr {
         kind: ExprKind::Hash {
@@ -202,13 +212,17 @@ pub(crate) fn bind(
 }
 
 /// Checks the length of `SHA2`: an integer, as Flink requires, and a
-/// literal 224, 256, 384 or 512, or a `NULL` literal (which gives `NULL`).
+/// literal 224, 256, 384 or 512, a `NULL` literal (which gives `NULL`), or
+/// a column that comes straight from a source table.
 ///
 /// Flink checks a literal length when the job starts, and fails the job
 /// for any other value. A length that is not a literal becomes Java's
-/// algorithm name `"SHA-" + bits` on each row, where 1 is SHA-1 too; what
-/// Flink does there is not recorded yet.
-fn check_bits(bits: &TypedExpr, span: Span) -> Result<(), Error> {
+/// algorithm name `"SHA-" + bits` on each row (`StringCallGen.generateSha2`),
+/// which [`sha2`] follows. Any other length is not supported: a constant
+/// such as `CAST(256 AS BIGINT)`, or a subquery's column that is one, Flink
+/// computes while planning and may then take as a literal, where 1 fails
+/// the job instead of giving SHA-1.
+fn check_bits(bits: &TypedExpr, span: Span, columns: &dyn ColumnLookup) -> Result<(), Error> {
     let ty = bits.data_type;
     if !rules::is_integer(ty) {
         return Err(Error::invalid(
@@ -226,11 +240,17 @@ fn check_bits(bits: &TypedExpr, span: Span) -> Result<(), Error> {
                 integer(value)
             ),
         )),
+        _ if bits.is_constant() => Err(Error::not_supported(
+            span,
+            "SHA2 with a constant length that is not a literal: Flink computes it \
+             while planning, and what it does then is not checked yet",
+        )),
+        ExprKind::Column(index) if columns.is_source_column(*index) => Ok(()),
         _ => Err(Error::not_supported(
             span,
-            "SHA2 with a length that is not a literal: Flink takes the algorithm \
-             SHA-<length> on each row, where 1 is SHA-1, and what it does is not \
-             recorded yet",
+            "SHA2 with a length that is not a column of a source table: Flink may \
+             fold it to a literal while planning, and what it does then is not \
+             checked yet",
         )),
     }
 }
@@ -292,16 +312,21 @@ fn integer(value: &Value) -> i64 {
     }
 }
 
-/// `SHA2` of `bytes` with `bits` bits. Flink fails the job for a length it
-/// has no algorithm for.
+/// `SHA2` of `bytes` with `bits` bits. A literal length is 224, 256, 384
+/// or 512 here. A length from a source column is Java's algorithm
+/// `"SHA-" + bits`,
+/// so 1 is SHA-1, as Flink was recorded to give. Other lengths are not
+/// supported: which algorithm names Java knows is not recorded.
 fn sha2(bits: i64, bytes: &[u8]) -> Result<String, EvalError> {
     match bits {
+        1 => Ok(hex(&Sha1::digest(bytes), false)),
         224 => Ok(hex(&Sha224::digest(bytes), false)),
         256 => Ok(hex(&Sha256::digest(bytes), false)),
         384 => Ok(hex(&Sha384::digest(bytes), false)),
         512 => Ok(hex(&Sha512::digest(bytes), false)),
-        other => Err(EvalError::job_fails(format!(
-            "SHA2 has no algorithm for the length {other}"
+        other => Err(EvalError::not_supported(format!(
+            "SHA2 with the length {other}: Flink asks Java for the algorithm \
+             SHA-{other}, and what it does then is not recorded yet"
         ))),
     }
 }
@@ -331,7 +356,8 @@ fn is_base64(byte: u8) -> bool {
 /// error; `=` ends the data and is not required, but if it is there, the
 /// last group must have the right number of them (two after two
 /// characters, one after three). A last group of one character holds no
-/// byte, which is an error too.
+/// byte, which is an error too. Unused bits set in the last character are
+/// ignored, as Flink was recorded to do.
 fn from_base64(bytes: &[u8]) -> Result<String, EvalError> {
     let fails = |why: &str| Err(EvalError::job_fails(format!("FROM_BASE64: {why}")));
     let end = bytes.iter().position(|&b| b == b'=').unwrap_or(bytes.len());
@@ -355,16 +381,19 @@ fn from_base64(bytes: &[u8]) -> Result<String, EvalError> {
             ));
         }
     }
-    let decoded = DECODER.decode(data).map_err(|_| {
-        EvalError::not_supported(
-            "FROM_BASE64 of an input whose last character sets unused bits: what \
-             Java does is not checked yet",
-        )
-    })?;
+    let decoded = decode(data)?;
     String::from_utf8(decoded).map_err(|_| {
         EvalError::not_supported(
             "FROM_BASE64 that gives bytes that are not UTF-8 text: Flink keeps \
              them, and racewater has no BYTES type yet",
         )
     })
+}
+
+/// The bytes of Base64 `data` with no padding, whose characters and length
+/// [`from_base64`] has checked, so the decoder accepts it.
+fn decode(data: &[u8]) -> Result<Vec<u8>, EvalError> {
+    DECODER
+        .decode(data)
+        .map_err(|error| EvalError::job_fails(format!("FROM_BASE64: {error}")))
 }

@@ -3,7 +3,7 @@
 
 use racewater_sql::types::{MAX_LENGTH, SqlType};
 
-use super::{HashFunction, NAMES, compute, from_base64, hex, integer, sha2, text};
+use super::{HashFunction, NAMES, compute, decode, from_base64, hex, integer, sha2, text};
 use crate::error::EvalErrorKind;
 use crate::expr::Value;
 
@@ -78,14 +78,28 @@ fn sha2_takes_the_hash_of_its_length() {
     }
 }
 
+/// A length from a column is Java's algorithm "SHA-" + length: 1 is SHA-1,
+/// as Flink printed in the case `hash_sha2_column_lengths`.
 #[test]
-fn sha2_fails_the_job_on_other_lengths() {
-    for bits in [0, 1, 128, 255, 257, 1024, -256] {
+fn sha2_of_length_1_is_sha1() {
+    assert_eq!(sha2(1, b"abc").unwrap(), run(HashFunction::Sha1, "abc"));
+    assert_eq!(
+        sha2(1, b"1").unwrap(),
+        "356a192b7913b04c54574d18c28d46e6395428ab"
+    );
+}
+
+#[test]
+fn sha2_does_not_follow_other_lengths() {
+    for bits in [0, 2, 3, 5, 128, 255, 257, 1024, -1, -256] {
         let error = sha2(bits, b"abc").unwrap_err();
-        assert_eq!(error.kind(), EvalErrorKind::JobFails, "{bits}");
+        assert_eq!(error.kind(), EvalErrorKind::NotSupported, "{bits}");
         assert_eq!(
             error.message(),
-            format!("SHA2 has no algorithm for the length {bits}")
+            format!(
+                "SHA2 with the length {bits}: Flink asks Java for the algorithm \
+                 SHA-{bits}, and what it does then is not recorded yet"
+            )
         );
     }
 }
@@ -148,6 +162,14 @@ fn from_base64_reads_what_java_reads() {
         ("8J+YgA", "\u{1F600}"),
         ("z7/vr78=", "\u{3ff}\u{fbff}"),
         ("QQ==", "A"),
+        // Unused bits set in the last character are ignored, as Flink
+        // printed in the case `hash_from_base64_unused_bits`.
+        ("QR==", "A"),
+        ("QR", "A"),
+        ("Qf", "A"),
+        ("Zh==", "f"),
+        ("Zm9=", "fo"),
+        ("Zm9", "fo"),
     ] {
         assert_eq!(from_base64(input.as_bytes()).unwrap(), decoded, "{input}");
         assert_eq!(run(HashFunction::FromBase64, input), decoded, "{input}");
@@ -206,8 +228,6 @@ fn from_base64_does_not_follow_what_java_leaves_open() {
         ("Zg==Zg==", "more after the padding"),
         ("Zm8==", "more after the padding"),
         ("Zg===", "more after the padding"),
-        ("QR==", "unused bits"),
-        ("QR", "unused bits"),
         ("/w==", "not UTF-8"),
         ("wyg=", "not UTF-8"),
     ] {
@@ -238,5 +258,15 @@ fn each_function_has_its_name_and_type() {
         HashFunction::Hex,
     ] {
         assert_eq!(function.result_type(), SqlType::Varchar(MAX_LENGTH));
+    }
+}
+
+#[test]
+fn decode_fails_the_job_on_what_from_base64_has_not_checked() {
+    assert_eq!(decode(b"Zm9v").unwrap(), b"foo");
+    for input in [&b"Z"[..], b"Zg==", b"Zm9v!"] {
+        let error = decode(input).unwrap_err();
+        assert_eq!(error.kind(), EvalErrorKind::JobFails);
+        assert!(error.message().starts_with("FROM_BASE64: "), "{error}");
     }
 }

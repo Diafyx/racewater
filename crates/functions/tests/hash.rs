@@ -34,13 +34,27 @@ fn columns() -> Vec<(&'static str, SqlType)> {
     ]
 }
 
-fn lookup() -> Columns {
+/// The columns of [`batch`], none marked as a source column.
+fn unmarked() -> Columns {
     Columns::new(
         columns()
             .into_iter()
             .map(|(n, t)| (n.to_owned(), t))
             .collect(),
     )
+}
+
+/// The columns of [`batch`], each straight from a source table.
+fn lookup() -> Columns {
+    unmarked().with_source_columns(vec![true; columns().len()])
+}
+
+/// [`batch`] with these values in `i`.
+fn with_i(values: [Option<i32>; 4]) -> RecordBatch {
+    let batch = batch();
+    let mut arrays = batch.columns().to_vec();
+    arrays[2] = Arc::new(Int32Array::from_iter(values));
+    RecordBatch::try_new(batch.schema(), arrays).unwrap()
 }
 
 /// Four rows: "abc", the empty string, `NULL`, and U+1F600 (outside the
@@ -256,6 +270,74 @@ fn sha2_takes_a_literal_length() {
     );
 }
 
+/// A length from a source column is Java's algorithm "SHA-" + length on
+/// each row, so 1 is SHA-1, as Flink printed in the case
+/// `hash_sha2_column_lengths`.
+#[test]
+fn sha2_takes_a_length_from_a_source_column() {
+    let sha = |name: &str, row: usize| run_on(&format!("{name}(v)"), &batch())[row].clone();
+    check(
+        "SHA2(v, i)",
+        SqlType::Varchar(128),
+        [
+            &sha("SHA256", 0),
+            &sha("SHA224", 1),
+            "null",
+            &sha("SHA512", 3),
+        ],
+    );
+    assert_eq!(
+        run_on("SHA2(v, i)", &with_i([Some(1), Some(384), None, Some(1)])),
+        [
+            sha("SHA1", 0),
+            sha("SHA384", 1),
+            "null".to_owned(),
+            sha("SHA1", 3),
+        ]
+    );
+    for bits in [0, 2, 128, 1024, -256] {
+        let error = evaluate(&typed("SHA2(v, i)"), &with_i([Some(bits); 4])).expect_err("bits");
+        assert_eq!(error.kind(), EvalErrorKind::NotSupported, "{bits}: {error}");
+        assert!(
+            error.message().starts_with("SHA2 with the length "),
+            "{error}"
+        );
+    }
+    assert_eq!(typed("SHA2(v, i)").to_string(), "SHA2($0, $2)");
+}
+
+/// A length that is not straight from a source table may be a constant
+/// that Flink folds to a literal while planning, where 1 fails the job.
+#[test]
+fn sha2_rejects_a_length_that_is_not_a_source_column() {
+    let message = "SHA2 with a length that is not a column of a source table: Flink \
+                   may fold it to a literal while planning, and what it does then is \
+                   not checked yet";
+    for columns in [
+        unmarked(),
+        unmarked().with_source_columns(vec![true, true, false]),
+        unmarked().with_source_columns(vec![true, true]),
+    ] {
+        let error = bind(&expr("SHA2(v, i)"), &columns).expect_err("unmarked");
+        assert_eq!(error.kind(), ErrorKind::NotSupported, "{error}");
+        assert_eq!(error.message(), message);
+    }
+    for sql in [
+        "SHA2(v, i - 255)",
+        "SHA2(v, CAST(i AS BIGINT))",
+        "SHA2(v, -i)",
+    ] {
+        assert_eq!(
+            bind_error(sql),
+            (ErrorKind::NotSupported, message.to_owned()),
+            "{sql}"
+        );
+    }
+    // Marking the length column is enough.
+    let columns = unmarked().with_source_columns(vec![false, false, true]);
+    assert!(bind(&expr("SHA2(v, i)"), &columns).is_ok());
+}
+
 #[test]
 fn hex_and_base64_of_strings() {
     check("HEX(v)", STRING, ["616263", "", "null", "F09F9880C3A9"]);
@@ -281,10 +363,13 @@ fn from_base64_stops_the_job_on_bad_input() {
         assert_eq!(kind, EvalErrorKind::JobFails, "{input}: {message}");
         assert!(message.starts_with("FROM_BASE64: "), "{input}: {message}");
     }
-    for input in ["Zg==Zg==", "QR==", "/w=="] {
+    for input in ["Zg==Zg==", "/w=="] {
         let (kind, message) = eval_error("FROM_BASE64(v)", input);
         assert_eq!(kind, EvalErrorKind::NotSupported, "{input}: {message}");
     }
+    // Unused bits in the last character are ignored, as Flink printed.
+    assert_eq!(run_on("FROM_BASE64(v)", &one_row("QR==")), ["A"]);
+    assert_eq!(run_on("FROM_BASE64('QR')", &one_row("x")), ["A"]);
     // A failing constant is not supported: Flink computes it while planning.
     let (kind, message) = bind_error("FROM_BASE64('Zg=A')");
     assert_eq!(kind, ErrorKind::NotSupported, "{message}");
@@ -360,8 +445,8 @@ fn racewater_does_not_follow_these_calls_yet() {
         "SHA2(v, 128)",
         "SHA2(v, 9999999999)",
         "SHA2(v, -256)",
-        "SHA2(v, i)",
         "SHA2(v, CAST(256 AS BIGINT))",
+        "SHA2(v, 200 + 24)",
         // HEX of an integer or another type is a math function.
         "HEX(i)",
         "HEX(b)",
@@ -374,6 +459,10 @@ fn racewater_does_not_follow_these_calls_yet() {
         assert_eq!(kind, ErrorKind::NotSupported, "{sql}: {message}");
     }
     assert!(bind_error("SHA2(v, 128)").1.contains("the length 128"));
-    assert!(bind_error("SHA2(v, i)").1.contains("not a literal"));
+    assert_eq!(
+        bind_error("SHA2(v, CAST(256 AS BIGINT))").1,
+        "SHA2 with a constant length that is not a literal: Flink computes it \
+         while planning, and what it does then is not checked yet"
+    );
     assert_eq!(bind_error("HEX(i)").1, "the function HEX");
 }

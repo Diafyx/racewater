@@ -1,2 +1,6 @@
 [files]
 extend-exclude = ["CHANGELOG.md", "Cargo.lock", "LICENSE", "package-lock.json"]
+
+# Base64 test vectors from RFC 4648.
+[default.extend-words]
+fo = "fo"

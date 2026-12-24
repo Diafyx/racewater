@@ -1,0 +1,6 @@
+# Recorded from Apache Flink by compat/flink/record.sh. Do not edit.
+# flink: 2.3.1
+# image: flink:2.3.1@sha256:e8682efa4e1a27bc5ede22867656d7837c364b08d52fc89962ce92892c7b181a
++I[1, MQ==, 1, 31, 3120202020, MSAgICA=, fooba, fooba, F09F9880, 2a02eac39d716a70ecf37579185927b6, 8J+YgA==, C3A9, 4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c]
++I[null, null, null, null, null, null, fooba, fooba, F09F9880, 2a02eac39d716a70ecf37579185927b6, 8J+YgA==, C3A9, 4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c]
++I[3, Mw==, 3, 33, 3320202020, MyAgICA=, fooba, fooba, F09F9880, 2a02eac39d716a70ecf37579185927b6, 8J+YgA==, C3A9, 4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c]
