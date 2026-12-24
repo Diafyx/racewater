@@ -106,6 +106,11 @@ versions if a local result differs from CI.
   Java of the Flink image, writes for them, made in CI by the `java-floats`
   job. racewater prints a value only where its text is known to match
   Java's, and stops the job otherwise. See `compat/floats/README.md`.
+- `crates/functions/src/string/java17.txt` holds what Java's
+  `String.toUpperCase()` and `toLowerCase()` give for every Unicode code
+  point, made by the `java-strings` CI job and never written by hand.
+  racewater's `UPPER` and `LOWER` take their results from it. See
+  `crates/functions/src/string/case.rs`.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.

@@ -44,6 +44,12 @@ floats:
   # The FLOAT and DOUBLE values that the java-floats job prints with Java.
   # FloatText.java is in compat/flink/, which the flink group holds.
   - 'compat/floats/**'
+
+strings:
+  # What Java's case mapping gives, which the java-strings job checks.
+  # CaseMappingResults.java is in compat/flink/, which the flink group holds.
+  - 'crates/functions/src/string/java17.txt'
+
 docs:
   - '**/*.md'
   - 'docs/**'

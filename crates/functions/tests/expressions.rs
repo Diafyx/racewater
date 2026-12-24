@@ -857,15 +857,8 @@ fn function_syntax_is_not_supported_until_its_family_lands() {
         ("v LIKE 'a%'", "LIKE", 24),
         ("v NOT LIKE 'a!%' ESCAPE '!'", "LIKE", 24),
         ("v SIMILAR TO 'a'", "SIMILAR TO", 24),
-        ("TRIM(LEADING 'x' FROM v)", "TRIM", 24),
-        ("POSITION('a' IN v)", "POSITION", 24),
-        ("SUBSTRING(v FROM 1 FOR 2)", "SUBSTRING", 24),
-        ("OVERLAY(v PLACING 'x' FROM 1)", "OVERLAY", 24),
-        ("v || c", "||", 24),
         ("CEIL(d)", "the function CEIL", 24),
-        ("SUBSTR(v, 1)", "the function SUBSTR", 24),
         // Inside another expression, the error points at the form.
-        ("1 + POSITION('a' IN v)", "POSITION", 28),
         ("CASE WHEN b THEN v LIKE 'a' END", "LIKE", 41),
         ("NOT (v LIKE 'a')", "LIKE", 29),
     ] {

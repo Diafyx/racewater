@@ -27,13 +27,14 @@
 //! DOUBLE, DECIMAL, CHAR and VARCHAR; the conditional functions and
 //! comparison forms of [`Conditional`]: `CASE`, `IF`, `COALESCE`, `IFNULL`,
 //! `GREATEST`, `LEAST`, `[NOT] IN`, `[NOT] BETWEEN [SYMMETRIC]`,
-//! `IS [NOT] DISTINCT FROM` and `IS [NOT] TRUE`/`FALSE`/`UNKNOWN`; and the
-//! hashing and encoding functions of [`HashFunction`].
+//! `IS [NOT] DISTINCT FROM` and `IS [NOT] TRUE`/`FALSE`/`UNKNOWN`; the
+//! hashing and encoding functions of [`HashFunction`]; and the core string
+//! functions of [`StringFunction`], with `||`, `TRIM`, `POSITION`,
+//! `SUBSTRING` and `OVERLAY`.
 //!
 //! The parser also reads the special syntax of Flink's other built-in
-//! functions (`LIKE`, `SIMILAR TO`, `TRIM`, `POSITION`, `SUBSTRING`,
-//! `OVERLAY` and `||`). [`bind`] reports each of them as not supported yet,
-//! at its position, until its function family is added.
+//! functions (`LIKE` and `SIMILAR TO`). [`bind`] reports each of them as not
+//! supported yet, at its position, until its function family is added.
 
 mod conditional;
 mod decimal;
@@ -44,9 +45,11 @@ mod expr;
 mod hash;
 pub mod java;
 pub mod rules;
+mod string;
 
 pub use conditional::Conditional;
 pub use error::{EvalError, EvalErrorKind};
 pub use eval::evaluate;
 pub use expr::{ColumnLookup, Columns, ExprKind, TypedExpr, Value, bind};
 pub use hash::HashFunction;
+pub use string::StringFunction;
