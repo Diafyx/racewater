@@ -12,10 +12,11 @@ use sqlparser::tokenizer::{Token, TokenWithSpan, Tokenizer};
 use crate::dialect::FlinkDialect;
 use crate::error::Error;
 use crate::span::{Location, Span};
+use crate::tokens::{Tokens, is_word};
 
-/// One statement of the file as sqlparser read it, with its span, or why it
-/// could not be read.
-pub(crate) type Parsed = Result<(Statement, Span), Error>;
+/// One statement of the file as sqlparser read it, with its span and its
+/// tokens, or why it could not be read.
+pub(crate) type Parsed = Result<(Statement, Span, Tokens), Error>;
 
 /// Parses every statement of `sql`. Empty statements are skipped. If the
 /// file cannot be tokenized at all, the result is that one error.
@@ -34,10 +35,6 @@ pub(crate) fn parse_statements(sql: &str) -> Vec<Parsed> {
         }
     };
     split(tokens).into_iter().map(parse_one).collect()
-}
-
-fn is_word(token: &Token, word: &str) -> bool {
-    matches!(token, Token::Word(w) if w.quote_style.is_none() && w.value.eq_ignore_ascii_case(word))
 }
 
 fn is_blank(token: &Token) -> bool {
@@ -105,6 +102,7 @@ fn without_position(message: &str) -> &str {
 
 fn parse_one(tokens: Vec<TokenWithSpan>) -> Parsed {
     let span = statement_span(&tokens);
+    let kept = Tokens::new(&tokens);
     let mut parser = Parser::new(&FlinkDialect).with_tokens_with_locations(tokens);
     let result = parser
         .parse_statement()
@@ -114,18 +112,20 @@ fn parse_one(tokens: Vec<TokenWithSpan>) -> Parsed {
                 "Expected: end of statement, found: {found}"
             ))),
         });
-    result.map(|statement| (statement, span)).map_err(|error| {
-        // The parser stops at the token it could not read.
-        let at = Span::from_sqlparser(parser.peek_token().span).unwrap_or(span);
-        let message = match &error {
-            ParserError::ParserError(m) | ParserError::TokenizerError(m) => without_position(m),
-            ParserError::RecursionLimitExceeded => "the statement is nested too deeply",
-        };
-        Error::not_supported(
-            at,
-            format!("racewater cannot parse this statement (sqlparser: {message})"),
-        )
-    })
+    result
+        .map(|statement| (statement, span, kept))
+        .map_err(|error| {
+            // The parser stops at the token it could not read.
+            let at = Span::from_sqlparser(parser.peek_token().span).unwrap_or(span);
+            let message = match &error {
+                ParserError::ParserError(m) | ParserError::TokenizerError(m) => without_position(m),
+                ParserError::RecursionLimitExceeded => "the statement is nested too deeply",
+            };
+            Error::not_supported(
+                at,
+                format!("racewater cannot parse this statement (sqlparser: {message})"),
+            )
+        })
 }
 
 #[cfg(test)]
@@ -136,7 +136,7 @@ mod tests {
     fn spans(sql: &str) -> Vec<Span> {
         parse_statements(sql)
             .into_iter()
-            .map(|parsed| parsed.map_or_else(|e| e.span(), |(_, span)| span))
+            .map(|parsed| parsed.map_or_else(|e| e.span(), |(_, span, _)| span))
             .collect()
     }
 

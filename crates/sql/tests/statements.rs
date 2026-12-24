@@ -355,9 +355,8 @@ fn query_forms_that_are_not_supported() {
 #[test]
 fn expressions_that_are_not_supported() {
     for (sql, start) in [
-        ("a || b", "the expression a || b"),
-        ("a BETWEEN 1 AND 2", "the expression a BETWEEN 1 AND 2"),
-        ("TRY_CAST(a AS INT)", "the expression TRY_CAST(a AS INT)"),
+        ("a ILIKE 'b'", "the expression a ILIKE 'b'"),
+        ("a IN (SELECT b FROM u)", "the expression a IN (SELECT"),
         ("a::INT", "the expression a::INT"),
         ("CAST(a AS TIMESTAMP)", "the type TIMESTAMP"),
         ("COUNT(DISTINCT a)", "this function call"),

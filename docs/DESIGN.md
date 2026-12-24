@@ -135,6 +135,14 @@ Flink version and move to the next on purpose, never by accident.
   we must.
 - [compat/syntax/COVERAGE.md](../compat/syntax/COVERAGE.md) shows how much
   of this sqlparser-rs parses today. The probe that writes it runs in CI.
+- The special syntax of Flink's built-in functions has its own nodes in the
+  syntax tree, each with its span: `CASE`, `[NOT] LIKE` and
+  `[NOT] SIMILAR TO` with `ESCAPE`, `[NOT] IN (list)`,
+  `[NOT] BETWEEN [ASYMMETRIC | SYMMETRIC]`, `IS [NOT] DISTINCT FROM`,
+  `IS [NOT] TRUE`/`FALSE`/`UNKNOWN`, `TRIM`, `POSITION(a IN b)`,
+  `SUBSTRING`, `OVERLAY`, `TRY_CAST` and `||`. Where sqlparser-rs reads less than
+  Calcite (`TRIM(BOTH FROM s)`, `BETWEEN SYMMETRIC`), the Flink dialect
+  reads it itself. A function family then needs no parser change.
 
 ### 5.3 Changelog
 
