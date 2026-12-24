@@ -7,12 +7,16 @@
 use sqlparser::ast as sp;
 use sqlparser::ast::Spanned;
 
+use sqlparser::tokenizer::Token;
+
 use crate::ast::{
     BinaryOp, ColumnDef, CreateTable, DataType, Expr, Ident, Insert, Literal, ObjectName, Select,
-    SelectItem, Set, Statement, TableOption, TableRef, UnaryOp,
+    SelectItem, Set, Statement, TableOption, TableRef, TrimSide, Truth, UnaryOp, When,
 };
+use crate::dialect::SYMMETRIC;
 use crate::error::Error;
 use crate::span::Span;
+use crate::tokens::Tokens;
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -31,12 +35,12 @@ fn reject(unsupported: bool, node: &impl Spanned, fallback: Span, what: &str) ->
 }
 
 /// Converts one statement that sqlparser read. `span` is the statement's.
-pub(crate) fn statement(statement: &sp::Statement, span: Span) -> Result<Statement> {
+pub(crate) fn statement(statement: &sp::Statement, span: Span, t: &Tokens) -> Result<Statement> {
     match statement {
         sp::Statement::CreateTable(create) => {
             create_table(create, span).map(Statement::CreateTable)
         }
-        sp::Statement::Insert(insert) => self::insert(insert, span).map(Statement::Insert),
+        sp::Statement::Insert(insert) => self::insert(insert, span, t).map(Statement::Insert),
         sp::Statement::Set(set) => self::set(set, span).map(Statement::Set),
         other => Err(Error::not_supported(
             span,
@@ -386,7 +390,7 @@ pub(crate) fn data_type(written: &sp::DataType, span: Span) -> Result<DataType> 
     }
 }
 
-fn insert(insert: &sp::Insert, span: Span) -> Result<Insert> {
+fn insert(insert: &sp::Insert, span: Span, t: &Tokens) -> Result<Insert> {
     let sp::Insert {
         insert_token: _,
         optimizer_hints,
@@ -451,7 +455,7 @@ fn insert(insert: &sp::Insert, span: Span) -> Result<Insert> {
     };
     Ok(Insert {
         table: object_name(name, span)?,
-        query: Box::new(query(source, span)?),
+        query: Box::new(query(source, span, t)?),
         span,
     })
 }
@@ -480,7 +484,7 @@ fn set(set: &sp::Set, span: Span) -> Result<Set> {
     }
 }
 
-fn query(query: &sp::Query, fallback: Span) -> Result<Select> {
+fn query(query: &sp::Query, fallback: Span, t: &Tokens) -> Result<Select> {
     let sp::Query {
         with,
         body,
@@ -509,8 +513,8 @@ fn query(query: &sp::Query, fallback: Span) -> Result<Select> {
         || !pipe_operators.is_empty();
     reject(other, query, span, "this form of query")?;
     match body.as_ref() {
-        sp::SetExpr::Select(s) => select(s, span),
-        sp::SetExpr::Query(inner) => self::query(inner, span),
+        sp::SetExpr::Select(s) => select(s, span, t),
+        sp::SetExpr::Query(inner) => self::query(inner, span, t),
         other => Err(Error::not_supported(
             span_of(other, span),
             format!("this query: {}", first_words(&other.to_string())),
@@ -518,7 +522,7 @@ fn query(query: &sp::Query, fallback: Span) -> Result<Select> {
     }
 }
 
-fn select(select: &sp::Select, fallback: Span) -> Result<Select> {
+fn select(select: &sp::Select, fallback: Span, t: &Tokens) -> Result<Select> {
     let sp::Select {
         select_token: _,
         optimizer_hints,
@@ -583,22 +587,22 @@ fn select(select: &sp::Select, fallback: Span) -> Result<Select> {
     Ok(Select {
         items: projection
             .iter()
-            .map(|item| select_item(item, span))
+            .map(|item| select_item(item, span, t))
             .collect::<Result<_>>()?,
-        from: table_ref(&table.relation, span)?,
-        filter: selection.as_ref().map(|e| expr(e, span)).transpose()?,
+        from: table_ref(&table.relation, span, t)?,
+        filter: selection.as_ref().map(|e| expr(e, span, t)).transpose()?,
         span,
     })
 }
 
-fn select_item(item: &sp::SelectItem, fallback: Span) -> Result<SelectItem> {
+fn select_item(item: &sp::SelectItem, fallback: Span, t: &Tokens) -> Result<SelectItem> {
     match item {
         sp::SelectItem::UnnamedExpr(e) => Ok(SelectItem::Expr {
-            expr: expr(e, fallback)?,
+            expr: expr(e, fallback, t)?,
             alias: None,
         }),
         sp::SelectItem::ExprWithAlias { expr: e, alias } => Ok(SelectItem::Expr {
-            expr: expr(e, fallback)?,
+            expr: expr(e, fallback, t)?,
             alias: Some(ident(alias, fallback)?),
         }),
         sp::SelectItem::Wildcard(options) => {
@@ -655,7 +659,7 @@ fn table_alias(alias: Option<&sp::TableAlias>, fallback: Span) -> Result<Option<
     }
 }
 
-fn table_ref(factor: &sp::TableFactor, fallback: Span) -> Result<TableRef> {
+fn table_ref(factor: &sp::TableFactor, fallback: Span, t: &Tokens) -> Result<TableRef> {
     let span = span_of(factor, fallback);
     match factor {
         sp::TableFactor::Table {
@@ -701,7 +705,7 @@ fn table_ref(factor: &sp::TableFactor, fallback: Span) -> Result<TableRef> {
             reject(*lateral, factor, span, "LATERAL")?;
             reject(sample.is_some(), factor, span, "TABLESAMPLE")?;
             Ok(TableRef::Subquery {
-                query: Box::new(query(subquery, span)?),
+                query: Box::new(query(subquery, span, t)?),
                 alias: table_alias(alias.as_ref(), span)?,
                 span,
             })
@@ -728,15 +732,50 @@ fn binary_op(op: &sp::BinaryOperator) -> Option<BinaryOp> {
         sp::BinaryOperator::GtEq => BinaryOp::GtEq,
         sp::BinaryOperator::And => BinaryOp::And,
         sp::BinaryOperator::Or => BinaryOp::Or,
+        sp::BinaryOperator::StringConcat => BinaryOp::Concat,
         _ => return None,
     })
 }
 
-fn boxed(e: &sp::Expr, fallback: Span) -> Result<Box<Expr>> {
-    expr(e, fallback).map(Box::new)
+/// The tree of `e`, with the span of `e` and the parentheses written around
+/// it. A parent's span starts or ends with that span.
+fn part(e: &sp::Expr, fallback: Span, t: &Tokens) -> Result<(Box<Expr>, Span)> {
+    let converted = expr(e, fallback, t)?;
+    let mut span = converted.span();
+    let mut inner = e;
+    while let sp::Expr::Nested(next) = inner {
+        span = t
+            .before(span.start, &Token::LParen)
+            .zip(t.after(span.end, &Token::RParen))
+            .map_or(span, |(open, close)| open.union(close));
+        inner = next;
+    }
+    Ok((Box::new(converted), span))
 }
 
-pub(crate) fn expr(e: &sp::Expr, fallback: Span) -> Result<Expr> {
+fn optional_part(
+    e: Option<&sp::Expr>,
+    fallback: Span,
+    t: &Tokens,
+) -> Result<Option<(Box<Expr>, Span)>> {
+    e.map(|e| part(e, fallback, t)).transpose()
+}
+
+/// The span of `operand` up to the keyword `last` within the next
+/// `within` tokens, as in `x IS NOT NULL`.
+fn through_word(t: &Tokens, operand: Span, last: &str, within: usize) -> Span {
+    t.word_after(operand.end, last, within)
+        .map_or(operand, |word| operand.union(word))
+}
+
+/// The span of a call written as a word and parentheses, such as
+/// `TRIM(...)`, from the span of the first part inside the parentheses.
+fn call_span(t: &Tokens, first: Span, fallback: Span) -> Span {
+    t.call(first).unwrap_or(fallback)
+}
+
+#[expect(clippy::too_many_lines, reason = "one arm for each form of expression")]
+pub(crate) fn expr(e: &sp::Expr, fallback: Span, t: &Tokens) -> Result<Expr> {
     let span = span_of(e, fallback);
     let unsupported = || Err(Error::not_supported(span, format!("the expression {e}")));
     match e {
@@ -757,7 +796,7 @@ pub(crate) fn expr(e: &sp::Expr, fallback: Span) -> Result<Expr> {
         sp::Expr::Value(value) => literal(&value.value)
             .map(|value| Expr::Literal { value, span })
             .map_or_else(unsupported, Ok),
-        sp::Expr::Nested(inner) => expr(inner, span),
+        sp::Expr::Nested(inner) => expr(inner, span, t),
         sp::Expr::UnaryOp { op, expr: inner } => {
             let op = match op {
                 sp::UnaryOperator::Not => UnaryOp::Not,
@@ -765,39 +804,351 @@ pub(crate) fn expr(e: &sp::Expr, fallback: Span) -> Result<Expr> {
                 sp::UnaryOperator::Plus => UnaryOp::Plus,
                 _ => return unsupported(),
             };
+            let (operand, at) = part(inner, span, t)?;
             Ok(Expr::Unary {
                 op,
-                expr: boxed(inner, span)?,
-                span,
+                expr: operand,
+                // The operator is the token before the operand.
+                span: t.previous(at.start).map_or(at, |op| op.union(at)),
             })
         }
         sp::Expr::BinaryOp { left, op, right } => match binary_op(op) {
-            Some(op) => Ok(Expr::Binary {
-                left: boxed(left, span)?,
-                op,
-                right: boxed(right, span)?,
-                span,
-            }),
+            Some(op) => {
+                let (left, start) = part(left, span, t)?;
+                let (right, end) = part(right, span, t)?;
+                Ok(Expr::Binary {
+                    left,
+                    op,
+                    right,
+                    span: start.union(end),
+                })
+            }
             None => unsupported(),
         },
-        sp::Expr::IsNull(inner) | sp::Expr::IsNotNull(inner) => Ok(Expr::IsNull {
-            expr: boxed(inner, span)?,
-            negated: matches!(e, sp::Expr::IsNotNull(_)),
-            span,
-        }),
+        sp::Expr::IsNull(inner) | sp::Expr::IsNotNull(inner) => {
+            let (operand, at) = part(inner, span, t)?;
+            Ok(Expr::IsNull {
+                expr: operand,
+                negated: matches!(e, sp::Expr::IsNotNull(_)),
+                span: through_word(t, at, "NULL", 3),
+            })
+        }
+        sp::Expr::IsTrue(inner)
+        | sp::Expr::IsNotTrue(inner)
+        | sp::Expr::IsFalse(inner)
+        | sp::Expr::IsNotFalse(inner)
+        | sp::Expr::IsUnknown(inner)
+        | sp::Expr::IsNotUnknown(inner) => {
+            let (value, word) = match e {
+                sp::Expr::IsTrue(_) | sp::Expr::IsNotTrue(_) => (Truth::True, "TRUE"),
+                sp::Expr::IsFalse(_) | sp::Expr::IsNotFalse(_) => (Truth::False, "FALSE"),
+                _ => (Truth::Unknown, "UNKNOWN"),
+            };
+            let (operand, at) = part(inner, span, t)?;
+            Ok(Expr::IsTruth {
+                expr: operand,
+                value,
+                negated: matches!(
+                    e,
+                    sp::Expr::IsNotTrue(_) | sp::Expr::IsNotFalse(_) | sp::Expr::IsNotUnknown(_)
+                ),
+                span: through_word(t, at, word, 3),
+            })
+        }
+        sp::Expr::IsDistinctFrom(left, right) | sp::Expr::IsNotDistinctFrom(left, right) => {
+            let (left, start) = part(left, span, t)?;
+            let (right, end) = part(right, span, t)?;
+            Ok(Expr::IsDistinctFrom {
+                left,
+                right,
+                negated: matches!(e, sp::Expr::IsNotDistinctFrom(..)),
+                span: start.union(end),
+            })
+        }
         sp::Expr::Cast {
-            kind: sp::CastKind::Cast,
+            kind: kind @ (sp::CastKind::Cast | sp::CastKind::TryCast),
             expr: inner,
             data_type: target,
             format: None,
-        } => Ok(Expr::Cast {
-            expr: boxed(inner, span)?,
-            data_type: data_type(target, span)?,
-            span,
-        }),
-        sp::Expr::Function(function) => self::function(function, span),
+        } => {
+            let (operand, at) = part(inner, span, t)?;
+            let span = call_span(t, at, span);
+            let target = data_type(target, span)?;
+            Ok(if *kind == sp::CastKind::Cast {
+                Expr::Cast {
+                    expr: operand,
+                    data_type: target,
+                    span,
+                }
+            } else {
+                Expr::TryCast {
+                    expr: operand,
+                    data_type: target,
+                    span,
+                }
+            })
+        }
+        sp::Expr::Function(function) => self::function(function, span, t),
+        sp::Expr::Ceil { expr: inner, field } | sp::Expr::Floor { expr: inner, field } => {
+            ceil_floor(inner, field, span, t)
+        }
+        sp::Expr::Case {
+            case_token,
+            end_token,
+            operand,
+            conditions,
+            else_result,
+        } => {
+            let span = Span::from_sqlparser(case_token.0.span)
+                .zip(Span::from_sqlparser(end_token.0.span))
+                .map_or(span, |(case, end)| case.union(end));
+            let whens = conditions
+                .iter()
+                .map(|sp::CaseWhen { condition, result }| {
+                    let (condition, start) = part(condition, span, t)?;
+                    let (result, end) = part(result, span, t)?;
+                    Ok(When {
+                        condition: *condition,
+                        result: *result,
+                        // WHEN is the token before the condition.
+                        span: t.previous(start.start).map_or(start, |w| w.union(end)),
+                    })
+                })
+                .collect::<Result<_>>()?;
+            Ok(Expr::Case {
+                operand: optional_part(operand.as_deref(), span, t)?.map(|(e, _)| e),
+                whens,
+                else_result: optional_part(else_result.as_deref(), span, t)?.map(|(e, _)| e),
+                span,
+            })
+        }
+        sp::Expr::Like {
+            negated,
+            any,
+            expr: inner,
+            pattern,
+            escape_char,
+        } => {
+            reject(*any, e, span, "LIKE ANY")?;
+            let (inner, start, pattern, escape, end) =
+                matching(inner, pattern, escape_char.as_deref(), span, t)?;
+            Ok(Expr::Like {
+                expr: inner,
+                pattern,
+                escape,
+                negated: *negated,
+                span: start.union(end),
+            })
+        }
+        sp::Expr::SimilarTo {
+            negated,
+            expr: inner,
+            pattern,
+            escape_char,
+        } => {
+            let (inner, start, pattern, escape, end) =
+                matching(inner, pattern, escape_char.as_deref(), span, t)?;
+            Ok(Expr::SimilarTo {
+                expr: inner,
+                pattern,
+                escape,
+                negated: *negated,
+                span: start.union(end),
+            })
+        }
+        sp::Expr::In {
+            expr: inner,
+            target: sp::InTarget::List(list),
+            negated,
+            global: false,
+        } => {
+            reject(list.is_empty(), e, span, "IN with an empty list")?;
+            let (inner, start) = part(inner, span, t)?;
+            let parts = list
+                .iter()
+                .map(|item| part(item, span, t))
+                .collect::<Result<Vec<_>>>()?;
+            // From the operand to the `)` of the list.
+            let span = parts
+                .first()
+                .and_then(|(_, first)| t.call(*first))
+                .map_or(start, |list| start.union(list));
+            Ok(Expr::InList {
+                expr: inner,
+                list: parts.into_iter().map(|(e, _)| *e).collect(),
+                negated: *negated,
+                span,
+            })
+        }
+        sp::Expr::Between {
+            expr: inner,
+            negated,
+            low,
+            high,
+        } => {
+            let (low, symmetric) = match low.as_ref() {
+                sp::Expr::Prefixed { prefix, value }
+                    if prefix.quote_style.is_none() && prefix.value == SYMMETRIC =>
+                {
+                    (value.as_ref(), true)
+                }
+                other => (other, false),
+            };
+            let (inner, start) = part(inner, span, t)?;
+            let (low, _) = part(low, span, t)?;
+            let (high, end) = part(high, span, t)?;
+            Ok(Expr::Between {
+                expr: inner,
+                low,
+                high,
+                negated: *negated,
+                symmetric,
+                span: start.union(end),
+            })
+        }
+        sp::Expr::Trim {
+            expr: inner,
+            trim_where,
+            trim_what,
+            trim_characters,
+        } => {
+            // FlinkDialect reads TRIM itself and never gives a list.
+            reject(trim_characters.is_some(), e, span, "TRIM with a list")?;
+            let characters = optional_part(trim_what.as_deref(), span, t)?;
+            let (inner, at) = part(inner, span, t)?;
+            let first = characters.as_ref().map_or(at, |(_, c)| *c);
+            Ok(Expr::Trim {
+                side: match trim_where {
+                    None | Some(sp::TrimWhereField::Both) => TrimSide::Both,
+                    Some(sp::TrimWhereField::Leading) => TrimSide::Leading,
+                    Some(sp::TrimWhereField::Trailing) => TrimSide::Trailing,
+                },
+                characters: characters.map(|(c, _)| c),
+                expr: inner,
+                span: call_span(t, first, span),
+            })
+        }
+        sp::Expr::Position { expr: needle, r#in } => {
+            reject(
+                !atomic(needle),
+                e,
+                span,
+                "POSITION with an operator before IN: Flink takes it only in parentheses",
+            )?;
+            let (needle, at) = part(needle, span, t)?;
+            Ok(Expr::Position {
+                needle,
+                haystack: part(r#in, span, t)?.0,
+                span: call_span(t, at, span),
+            })
+        }
+        sp::Expr::Substring {
+            expr: inner,
+            substring_from,
+            substring_for,
+            special: _,
+            shorthand,
+        } => {
+            // FlinkDialect reads SUBSTR as a plain call.
+            reject(*shorthand, e, span, "SUBSTR with FROM")?;
+            let Some(start) = substring_from else {
+                return Err(Error::not_supported(
+                    span,
+                    "SUBSTRING without a start: Flink writes SUBSTRING(x FROM start)",
+                ));
+            };
+            let (inner, at) = part(inner, span, t)?;
+            Ok(Expr::Substring {
+                expr: inner,
+                start: part(start, span, t)?.0,
+                length: optional_part(substring_for.as_deref(), span, t)?.map(|(e, _)| e),
+                span: call_span(t, at, span),
+            })
+        }
+        sp::Expr::Overlay {
+            expr: inner,
+            overlay_what,
+            overlay_from,
+            overlay_for,
+        } => {
+            let (inner, at) = part(inner, span, t)?;
+            Ok(Expr::Overlay {
+                expr: inner,
+                replacement: part(overlay_what, span, t)?.0,
+                start: part(overlay_from, span, t)?.0,
+                length: optional_part(overlay_for.as_deref(), span, t)?.map(|(e, _)| e),
+                span: call_span(t, at, span),
+            })
+        }
         _ => unsupported(),
     }
+}
+
+/// The parts of `LIKE` and `SIMILAR TO`: the string and its span, the
+/// pattern, the escape, and the end of the last of them.
+type Matching = (Box<Expr>, Span, Box<Expr>, Option<Box<Expr>>, Span);
+
+fn matching(
+    inner: &sp::Expr,
+    pattern: &sp::Expr,
+    escape: Option<&sp::Expr>,
+    fallback: Span,
+    t: &Tokens,
+) -> Result<Matching> {
+    let (inner, start) = part(inner, fallback, t)?;
+    let (pattern, pattern_span) = part(pattern, fallback, t)?;
+    let escape = optional_part(escape, fallback, t)?;
+    let end = escape.as_ref().map_or(pattern_span, |(_, s)| *s);
+    Ok((inner, start, pattern, escape.map(|(e, _)| e), end))
+}
+
+/// Whether Calcite takes `e` before `IN` in `POSITION`: an atomic
+/// expression, such as a name, a literal, a call or anything in
+/// parentheses, but no operator.
+fn atomic(e: &sp::Expr) -> bool {
+    matches!(
+        e,
+        sp::Expr::Identifier(_)
+            | sp::Expr::CompoundIdentifier(_)
+            | sp::Expr::Value(_)
+            | sp::Expr::Nested(_)
+            | sp::Expr::Function(_)
+            | sp::Expr::Cast { .. }
+            | sp::Expr::Case { .. }
+            | sp::Expr::Trim { .. }
+            | sp::Expr::Position { .. }
+            | sp::Expr::Substring { .. }
+            | sp::Expr::Overlay { .. }
+            | sp::Expr::Ceil { .. }
+            | sp::Expr::Floor { .. }
+    )
+}
+
+/// `CEIL(x)`, `CEILING(x)` and `FLOOR(x)`, which sqlparser reads as special
+/// syntax, are plain calls. `CEIL(x TO unit)` needs time types.
+fn ceil_floor(inner: &sp::Expr, field: &sp::CeilFloorKind, span: Span, t: &Tokens) -> Result<Expr> {
+    let plain = matches!(
+        field,
+        sp::CeilFloorKind::DateTimeField(sp::DateTimeField::NoDateTime)
+    );
+    let (operand, at) = part(inner, span, t)?;
+    let span = call_span(t, at, span);
+    if !plain {
+        return Err(Error::not_supported(
+            span,
+            "CEIL or FLOOR with a unit or a scale",
+        ));
+    }
+    let name = t.word_at(span.start).unwrap_or("CEIL");
+    Ok(Expr::Function {
+        name: Ident {
+            value: name.to_owned(),
+            quoted: false,
+            span: t.word_after(span.start, name, 1).unwrap_or(span),
+        },
+        args: vec![*operand],
+        span,
+    })
 }
 
 fn literal(value: &sp::Value) -> Option<Literal> {
@@ -811,7 +1162,7 @@ fn literal(value: &sp::Value) -> Option<Literal> {
 }
 
 /// A call with plain arguments: no `DISTINCT`, `FILTER`, `OVER` and the like.
-fn function(function: &sp::Function, span: Span) -> Result<Expr> {
+fn function(function: &sp::Function, span: Span, t: &Tokens) -> Result<Expr> {
     let sp::Function {
         name,
         uses_odbc_syntax,
@@ -837,17 +1188,25 @@ fn function(function: &sp::Function, span: Span) -> Result<Expr> {
     if !plain || list.duplicate_treatment.is_some() || !list.clauses.is_empty() {
         return Err(Error::not_supported(span, "this function call"));
     }
+    let name = ident(fname, span)?;
+    let span = t
+        .parenthesized_after(name.span.end)
+        .map_or(span, |args| name.span.union(args));
+    // sqlparser reads POSITION(a, b) as a call; Calcite takes only
+    // POSITION(a IN b).
+    reject(
+        !name.quoted && name.value.eq_ignore_ascii_case("POSITION"),
+        function,
+        span,
+        "POSITION(a, b): Flink writes POSITION(a IN b)",
+    )?;
     let args = list
         .args
         .iter()
         .map(|arg| match arg {
-            sp::FunctionArg::Unnamed(sp::FunctionArgExpr::Expr(e)) => expr(e, span),
+            sp::FunctionArg::Unnamed(sp::FunctionArgExpr::Expr(e)) => expr(e, span, t),
             _ => Err(Error::not_supported(span, "this function argument")),
         })
         .collect::<Result<_>>()?;
-    Ok(Expr::Function {
-        name: ident(fname, span)?,
-        args,
-        span,
-    })
+    Ok(Expr::Function { name, args, span })
 }

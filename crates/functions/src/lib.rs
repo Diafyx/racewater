@@ -24,6 +24,13 @@
 //! `= <> < <= > >=`; `AND`, `OR`, `NOT`; `IS [NOT] NULL`; `NULLIF`; and `CAST`
 //! between BOOLEAN, TINYINT, SMALLINT, INT, BIGINT, FLOAT, DOUBLE, DECIMAL,
 //! CHAR and VARCHAR.
+//!
+//! The parser also reads the special syntax of Flink's other built-in
+//! functions (`CASE`, `LIKE`, `SIMILAR TO`, `IN`, `BETWEEN`,
+//! `IS [NOT] DISTINCT FROM`, `IS [NOT] TRUE`/`FALSE`/`UNKNOWN`, `TRIM`,
+//! `POSITION`, `SUBSTRING`, `OVERLAY`, `TRY_CAST` and `||`). [`bind`] reports each of
+//! them as not supported yet, at its position, until its function family
+//! is added.
 
 mod decimal;
 mod display;

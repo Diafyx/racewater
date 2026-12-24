@@ -15,7 +15,7 @@ use arrow_array::{
 use arrow_schema::{Field, Schema};
 use racewater_sql::ast::{Expr, SelectItem, Statement};
 use racewater_sql::types::{MAX_LENGTH, SqlType};
-use racewater_sql::{ErrorKind, parse};
+use racewater_sql::{ErrorKind, Location, parse};
 
 use racewater_functions::{
     ColumnLookup, Columns, EvalErrorKind, ExprKind, TypedExpr, bind, evaluate,
@@ -709,6 +709,38 @@ fn parts_racewater_does_not_follow_yet() {
     }
     assert_eq!(bind_error("v = 1").0, ErrorKind::NotSupported);
     assert_eq!(bind_error("c = v").0, ErrorKind::NotSupported);
+}
+
+#[test]
+fn function_syntax_is_not_supported_until_its_family_lands() {
+    // The expression starts at column 24 of `INSERT INTO out SELECT ...`.
+    for (sql, message, column) in [
+        ("CASE WHEN b THEN 1 END", "CASE", 24),
+        ("CASE i WHEN 1 THEN 2 ELSE 3 END", "CASE", 24),
+        ("v LIKE 'a%'", "LIKE", 24),
+        ("v NOT LIKE 'a!%' ESCAPE '!'", "LIKE", 24),
+        ("v SIMILAR TO 'a'", "SIMILAR TO", 24),
+        ("i NOT IN (1, 2)", "IN", 24),
+        ("i BETWEEN SYMMETRIC 1 AND 2", "BETWEEN", 24),
+        ("i IS NOT DISTINCT FROM l", "IS DISTINCT FROM", 24),
+        ("b IS UNKNOWN", "IS TRUE, IS FALSE and IS UNKNOWN", 24),
+        ("TRIM(LEADING 'x' FROM v)", "TRIM", 24),
+        ("POSITION('a' IN v)", "POSITION", 24),
+        ("SUBSTRING(v FROM 1 FOR 2)", "SUBSTRING", 24),
+        ("OVERLAY(v PLACING 'x' FROM 1)", "OVERLAY", 24),
+        ("v || c", "||", 24),
+        ("TRY_CAST(v AS INT)", "TRY_CAST", 24),
+        ("CEIL(d)", "the function CEIL", 24),
+        ("SUBSTR(v, 1)", "the function SUBSTR", 24),
+        // Inside another expression, the error points at the form.
+        ("1 + CASE WHEN b THEN 1 END", "CASE", 28),
+        ("NOT (v LIKE 'a')", "LIKE", 29),
+    ] {
+        let error = bind(&expr(sql), &columns()).expect_err(sql);
+        assert_eq!(error.kind(), ErrorKind::NotSupported, "{sql}");
+        assert_eq!(error.message(), message, "{sql}");
+        assert_eq!(error.span().start, Location::new(1, column), "{sql}");
+    }
 }
 
 #[test]
