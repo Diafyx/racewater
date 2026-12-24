@@ -2,3 +2,24 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-print-in-tests = true
 allow-dbg-in-tests = false
+
+# ADR 0005: time and randomness are reached only through the runtime's
+# Environment (crates/runtime/src/env.rs), so that a simulator can replace
+# them. That module allows these lints; no other code may.
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "read the time through racewater_runtime::Clock (ADR 0005)" },
+    { path = "std::time::SystemTime::now", reason = "read the time through racewater_runtime::Clock (ADR 0005)" },
+    { path = "std::thread::sleep", reason = "wait through racewater_runtime::Clock (ADR 0005)" },
+    { path = "tokio::time::sleep", reason = "wait through racewater_runtime::Clock (ADR 0005)" },
+    { path = "tokio::time::sleep_until", reason = "wait through racewater_runtime::Clock (ADR 0005)" },
+    { path = "tokio::time::interval", reason = "wait through racewater_runtime::Clock (ADR 0005)" },
+    { path = "tokio::time::interval_at", reason = "wait through racewater_runtime::Clock (ADR 0005)" },
+    { path = "tokio::time::timeout", reason = "wait through racewater_runtime::Clock (ADR 0005)" },
+    { path = "tokio::time::Instant::now", reason = "read the time through racewater_runtime::Clock (ADR 0005)" },
+    { path = "std::collections::hash_map::RandomState::new", reason = "pick random values through racewater_runtime::Random (ADR 0005)" },
+]
+disallowed-types = [
+    { path = "std::time::Instant", reason = "read the time through racewater_runtime::Clock (ADR 0005)" },
+    { path = "std::time::SystemTime", reason = "read the time through racewater_runtime::Clock (ADR 0005)" },
+    { path = "tokio::time::Instant", reason = "read the time through racewater_runtime::Clock (ADR 0005)" },
+]
