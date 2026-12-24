@@ -37,6 +37,10 @@ strings:
   # What Java's case mapping gives, which the java-strings job checks.
   # CaseMappingResults.java is in compat/flink/, which the flink group holds.
   - 'crates/functions/src/string/java17.txt'
+  # What Java's Formatter, URL, URLEncoder, URLDecoder and number parsers
+  # give for the calls of java_samples.txt (StringExtrasResults.java).
+  - 'crates/functions/src/string_extras/java17.txt'
+  - 'crates/functions/src/string_extras/java_samples.txt'
 docs:
   - '**/*.md'
   - 'docs/**'

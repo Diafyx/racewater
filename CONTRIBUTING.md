@@ -104,6 +104,11 @@ versions if a local result differs from CI.
   point, made by the `java-strings` CI job and never written by hand.
   racewater's `UPPER` and `LOWER` take their results from it. See
   `crates/functions/src/string/case.rs`.
+- `crates/functions/src/string_extras/java17.txt` holds what Java gives for
+  the calls in `java_samples.txt` next to it, made by the `java-strings` CI
+  job and never written by hand. racewater's `PRINTF` and `PARSE_URL` wait
+  for it, and a test checks racewater's results against it. See
+  `crates/functions/src/string_extras/java.rs`.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.

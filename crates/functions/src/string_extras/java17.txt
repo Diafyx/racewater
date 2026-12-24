@@ -1,0 +1,144 @@
+# java: 17
+s:5 items
+s:   42|
+s:42   |
+s:-0042
+s:+42
+s:-42
+s: 42
+s: 0042
+s:+0042
+s:-9223372036854775808
+s:-128
+s:32767
+s:ff
+s:ffffffff
+s:ff
+s:ffff
+s:ffffffffffffffff
+s:0xff
+s:    0xff
+s:0x0000ff
+s:fffffffe
+s:a     |
+s:abc
+s:  abc|
+s:abc  |
+s:12
+s:  -12
+s:true
+s:null
+s:  null
+s:null  |
+s:null
+s: null
+s:null
+s:null |
+s: null
+s:null
+s:a b
+s:a
+s:100%
+s: \uD83D\uDE00|
+s:\u4E2D-\u00E9
+s:no conversions
+null
+s:1,000
+s:ab
+null
+null
+s:    %
+s:ABC
+s:abc
+s:facebook.com
+s:/path1/p.php
+s:k1=v1&k2=v2
+s:Ref1
+s:http
+s:/path1/p.php?k1=v1&k2=v2
+s:facebook.com
+null
+s:v1
+s:v2
+null
+s:Example.COM
+s:user:pw@Example.COM:8080
+s:user:pw
+s:/a/b
+s:/a/b?x=1&&x=2
+s:x=1&&x=2
+s:frag
+s:https
+s:1
+s:
+s:
+null
+null
+s:a.com
+s:a.com
+null
+s:/
+s:v
+s:v
+s:
+s:2
+null
+null
+s:/p%20q;x=1
+s:a-b.c.com:80
+s:a%20b
+s:a.com
+null
+s:/a/../b
+s:x=1
+s:
+s:http
+s:hello+world
+s:a%2Bb%3Dc%26d
+s:%C3%A9%E4%B8%AD%F0%9F%98%80
+s:.-*_%7E%21
+s:%27q%27%2F%3F%23%25
+s:Az09
+s:hello world
+s:ABc
+s:\u00E9
+s:\u4E2D
+s:\u00E9 +
+s:a b/c
+null
+null
+null
+s:\uFFFD
+null
+b:true
+b:true
+b:true
+b:true
+b:true
+b:true
+b:true
+b:true
+b:true
+b:true
+b:false
+b:false
+b:false
+b:false
+b:false
+b:false
+b:false
+b:false
+b:false
+b:false
+b:true
+b:true
+b:true
+b:true
+b:true
+b:true
+b:true
+b:true
+b:false
+b:true
+b:false
+b:false

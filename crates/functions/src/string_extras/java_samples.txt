@@ -1,0 +1,149 @@
+# The calls whose results the java-strings CI job takes from the Java of
+# the pinned Flink image (see java.rs): the function, then its arguments,
+# separated by tabs. An argument is s:text, i:, l:, t: or h: and a number,
+# b:true or b:false, or null: and one of those letters. In text, \\ is a
+# backslash and \uXXXX a UTF-16 unit. Some calls are forms racewater does
+# not support: their results are kept for later.
+PRINTF	s:%d items	i:5
+PRINTF	s:%5d|	i:42
+PRINTF	s:%-5d|	i:42
+PRINTF	s:%05d	i:-42
+PRINTF	s:%+d	i:42
+PRINTF	s:%+d	i:-42
+PRINTF	s:% d	i:42
+PRINTF	s:% 05d	i:42
+PRINTF	s:%+05d	i:42
+PRINTF	s:%d	l:-9223372036854775808
+PRINTF	s:%d	t:-128
+PRINTF	s:%d	h:32767
+PRINTF	s:%x	i:255
+PRINTF	s:%x	i:-1
+PRINTF	s:%x	t:-1
+PRINTF	s:%x	h:-1
+PRINTF	s:%x	l:-1
+PRINTF	s:%#x	i:255
+PRINTF	s:%#8x	i:255
+PRINTF	s:%#08x	i:255
+PRINTF	s:%08x	i:-2
+PRINTF	s:%-6x|	i:10
+PRINTF	s:%s	s:abc
+PRINTF	s:%5s|	s:abc
+PRINTF	s:%-5s|	s:abc
+PRINTF	s:%s	i:12
+PRINTF	s:%5s	i:-12
+PRINTF	s:%s	b:true
+PRINTF	s:%s	null:s
+PRINTF	s:%6s	null:s
+PRINTF	s:%-6s|	null:s
+PRINTF	s:%d	null:i
+PRINTF	s:%5d	null:i
+PRINTF	s:%x	null:i
+PRINTF	s:%-5x|	null:i
+PRINTF	s:%05d	null:i
+PRINTF	s:%+d	null:i
+PRINTF	s:%s %s	s:a	s:b
+PRINTF	s:%s	s:a	s:extra
+PRINTF	s:100%%
+PRINTF	s:%3s|	s:\uD83D\uDE00
+PRINTF	s:%s-\u00E9	s:\u4E2D
+PRINTF	s:no conversions
+PRINTF	s:%d
+PRINTF	s:%,d	i:1000
+PRINTF	s:%.2s	s:abc
+PRINTF	s:%d	s:abc
+PRINTF	s:%-05d	i:1
+PRINTF	s:%5%
+PRINTF	s:%S	s:abc
+PRINTF	s:%1$s	s:abc
+PARSE_URL	s:http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1	s:HOST
+PARSE_URL	s:http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1	s:PATH
+PARSE_URL	s:http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1	s:QUERY
+PARSE_URL	s:http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1	s:REF
+PARSE_URL	s:http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1	s:PROTOCOL
+PARSE_URL	s:http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1	s:FILE
+PARSE_URL	s:http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1	s:AUTHORITY
+PARSE_URL	s:http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1	s:USERINFO
+PARSE_URL	s:http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1	s:QUERY	s:k1
+PARSE_URL	s:http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1	s:QUERY	s:k2
+PARSE_URL	s:http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1	s:QUERY	s:k3
+PARSE_URL	s:https://user:pw@Example.COM:8080/a/b?x=1&&x=2#frag	s:HOST
+PARSE_URL	s:https://user:pw@Example.COM:8080/a/b?x=1&&x=2#frag	s:AUTHORITY
+PARSE_URL	s:https://user:pw@Example.COM:8080/a/b?x=1&&x=2#frag	s:USERINFO
+PARSE_URL	s:https://user:pw@Example.COM:8080/a/b?x=1&&x=2#frag	s:PATH
+PARSE_URL	s:https://user:pw@Example.COM:8080/a/b?x=1&&x=2#frag	s:FILE
+PARSE_URL	s:https://user:pw@Example.COM:8080/a/b?x=1&&x=2#frag	s:QUERY
+PARSE_URL	s:https://user:pw@Example.COM:8080/a/b?x=1&&x=2#frag	s:REF
+PARSE_URL	s:https://user:pw@Example.COM:8080/a/b?x=1&&x=2#frag	s:PROTOCOL
+PARSE_URL	s:https://user:pw@Example.COM:8080/a/b?x=1&&x=2#frag	s:QUERY	s:x
+PARSE_URL	s:http://a.com	s:PATH
+PARSE_URL	s:http://a.com	s:FILE
+PARSE_URL	s:http://a.com	s:QUERY
+PARSE_URL	s:http://a.com	s:REF
+PARSE_URL	s:http://a.com	s:HOST
+PARSE_URL	s:http://a.com	s:AUTHORITY
+PARSE_URL	s:http://a.com	s:USERINFO
+PARSE_URL	s:http://a.com/	s:PATH
+PARSE_URL	s:http://a.com/p?k=v&k=w	s:QUERY	s:k
+PARSE_URL	s:http://a.com/p?&k=v	s:QUERY	s:k
+PARSE_URL	s:http://a.com/p?k=	s:QUERY	s:k
+PARSE_URL	s:http://a.com/p?ak=1&k=2	s:QUERY	s:k
+PARSE_URL	s:http://a.com/p?a=1	s:host
+PARSE_URL	s:http://a.com/p?a=1	s:HOST	s:a
+PARSE_URL	s:http://a.com/p%20q;x=1	s:PATH
+PARSE_URL	s:http://a-b.c.com:80/x	s:AUTHORITY
+PARSE_URL	s:http://a.com/x#a%20b	s:REF
+PARSE_URL	s:ftp://a.com/x	s:HOST
+PARSE_URL	s:not a url	s:HOST
+PARSE_URL	s:http://a.com/a/../b	s:PATH
+PARSE_URL	s:http://a.com?x=1	s:QUERY
+PARSE_URL	s:http://a.com/p?	s:QUERY
+PARSE_URL	s:HTTP://a.com/p	s:PROTOCOL
+URL_ENCODE	s:hello world
+URL_ENCODE	s:a+b=c&d
+URL_ENCODE	s:\u00E9\u4E2D\uD83D\uDE00
+URL_ENCODE	s:.-*_~!
+URL_ENCODE	s:'q'/?#%
+URL_ENCODE	s:Az09
+URL_DECODE	s:hello+world
+URL_DECODE	s:%41%42c
+URL_DECODE	s:%C3%A9
+URL_DECODE	s:%e4%b8%ad
+URL_DECODE	s:\u00E9+%2B
+URL_DECODE	s:a%20b%2Fc
+URL_DECODE	s:100%
+URL_DECODE	s:%zz
+URL_DECODE	s:%-1
+URL_DECODE	s:%FF
+URL_DECODE	s:%4
+IS_DECIMAL	s:1
+IS_DECIMAL	s:-2.5
+IS_DECIMAL	s:.5
+IS_DECIMAL	s:1.
+IS_DECIMAL	s:1e3
+IS_DECIMAL	s:1.5E-3
+IS_DECIMAL	s:+7
+IS_DECIMAL	s:99999999999999999999
+IS_DECIMAL	s:0
+IS_DECIMAL	s:-0
+IS_DECIMAL	s:abc
+IS_DECIMAL	s:.
+IS_DECIMAL	s:-
+IS_DECIMAL	s:1e
+IS_DECIMAL	s:1.2.3
+IS_DECIMAL	s:e5
+IS_DECIMAL	s:1e+
+IS_DECIMAL	s:+-1
+IS_DECIMAL	s:1 2
+IS_DECIMAL	s:1_000
+IS_DECIMAL	s: 1
+IS_DECIMAL	s:1\u0020
+IS_DECIMAL	s:NaN
+IS_DECIMAL	s:Infinity
+IS_DECIMAL	s:-Infinity
+IS_DECIMAL	s:1d
+IS_DECIMAL	s:1.5F
+IS_DECIMAL	s:0x1p3
+IS_DECIMAL	s:0x10
+IS_DECIMAL	s:\u0663
+IS_DECIMAL	s:\uD83D\uDE00
+IS_DECIMAL	s:1\uD83D\uDE00

@@ -12,6 +12,12 @@ folder holds the Flink setup that CI uses.
   `toLowerCase()` give for every Unicode code point, which Flink's `UPPER`
   and `LOWER` use outside ASCII. The `java-strings` CI job runs it with the
   Java of the pinned image. See `crates/functions/src/string/case.rs`.
+- `StringExtrasResults.java` prints what Java's `Formatter`, `URL`,
+  `URLEncoder`, `URLDecoder` and number parsers give for the calls in
+  `crates/functions/src/string_extras/java_samples.txt`, which Flink's
+  `PRINTF`, `PARSE_URL`, `URL_ENCODE`, `URL_DECODE` and `IS_DECIMAL` use.
+  The `java-strings` CI job runs it too. See
+  `crates/functions/src/string_extras/java.rs`.
 - `record.sh` runs the cases in `compat/cases/` on the cluster and writes
   their expected results, and `init.sql` holds the SQL client settings it
   uses. See `compat/cases/README.md`.
