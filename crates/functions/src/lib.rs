@@ -17,12 +17,16 @@
 //! infinities. Other values stop with an error rather than give text that
 //! may differ.
 //!
+//! A [`TypedExpr`] prints as one line (`(($0 + 1) > 10)`), and
+//! [`TypedExpr::column_refs`] lists the columns it reads; a plan uses both.
+//!
 //! Supported: column references; literals; `+ - * / %` and unary `-`;
 //! `= <> < <= > >=`; `AND`, `OR`, `NOT`; `IS [NOT] NULL`; `NULLIF`; and `CAST`
 //! between BOOLEAN, TINYINT, SMALLINT, INT, BIGINT, FLOAT, DOUBLE, DECIMAL,
 //! CHAR and VARCHAR.
 
 mod decimal;
+mod display;
 mod error;
 mod eval;
 mod expr;
