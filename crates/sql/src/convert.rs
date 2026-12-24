@@ -1200,6 +1200,13 @@ fn function(function: &sp::Function, span: Span, t: &Tokens) -> Result<Expr> {
         span,
         "POSITION(a, b): Flink writes POSITION(a IN b)",
     )?;
+    // The same for OVERLAY(s, r, n); Calcite takes only the PLACING form.
+    reject(
+        !name.quoted && name.value.eq_ignore_ascii_case("OVERLAY"),
+        function,
+        span,
+        "OVERLAY(s, r, n): Flink writes OVERLAY(s PLACING r FROM n)",
+    )?;
     let args = list
         .args
         .iter()
