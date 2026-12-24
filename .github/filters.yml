@@ -33,6 +33,10 @@ flink:
   - 'compat/syntax/**'
   - 'compat/cases/**'
   - 'compat/flink/**'
+math:
+  # What Java's Math gives, which the java-math job checks. MathResults.java
+  # is in compat/flink/, which the flink group holds.
+  - 'compat/math/**'
 docs:
   - '**/*.md'
   - 'docs/**'

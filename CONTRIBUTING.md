@@ -99,6 +99,10 @@ versions if a local result differs from CI.
 - `compat/cases/` holds Flink SQL jobs with the rows that Apache Flink
   produced for them, recorded in CI and never written by hand. See
   `compat/cases/README.md` for the format and how to record a new case.
+- `compat/math/` holds what Java's Math gives for Flink's floating point
+  math functions, made by the `java-math` CI job and never written by hand.
+  A math function is supported only if racewater's results match it bit for
+  bit. See `compat/math/README.md`.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.
