@@ -13,7 +13,9 @@ yanked = "deny"
 [licenses]
 # Licenses that allow distribution under Apache-2.0. A new dependency with
 # another license fails until a pull request adds it here.
-allow = ["Apache-2.0", "MIT"]
+# CC0-1.0 (tiny-keccak) and Unicode-3.0 (unicode-ident) come with Arrow's
+# dependencies: ahash's compile-time random seed and zerocopy's derive macro.
+allow = ["Apache-2.0", "CC0-1.0", "MIT", "Unicode-3.0"]
 confidence-threshold = 0.93
 unused-allowed-license = "allow"
 
