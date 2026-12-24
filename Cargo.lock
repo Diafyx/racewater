@@ -403,6 +403,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "racewater-planner"
+version = "0.0.0"
+dependencies = [
+ "racewater-functions",
+ "racewater-plan",
+ "racewater-sql",
+]
+
+[[package]]
 name = "racewater-runtime"
 version = "0.0.0"
 dependencies = [
