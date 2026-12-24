@@ -21,15 +21,24 @@ use arrow_array::{
     RecordBatch, StringArray,
 };
 use arrow_schema::{Field, Schema};
-use racewater_functions::{Columns, ExprKind, TypedExpr, bind, evaluate};
+use racewater_functions::{Columns, EvalErrorKind, ExprKind, TypedExpr, bind, evaluate};
 use racewater_sql::ast::{Expr, Select, SelectItem, Statement, TableRef};
 use racewater_sql::catalog::{Catalog, Table};
 use racewater_sql::types::{MAX_LENGTH, SqlType};
 use racewater_sql::{Error, ErrorKind, parse};
 
 /// Cases that use what racewater does not follow yet, until their
-/// recording shows what Flink does.
-const NOT_SUPPORTED_YET: [&str; 1] = ["compare_char_varchar"];
+/// recording shows what Flink does: racewater rejects them while planning
+/// or, for a value it does not support yet, while computing.
+const NOT_SUPPORTED_YET: [&str; 7] = [
+    "compare_char_varchar",
+    "string_case_unicode",
+    "string_locate_quirks",
+    "string_lower_sigma",
+    "string_overlay_quirks",
+    "string_substring_quirks",
+    "string_trim_quirks",
+];
 
 /// Rows of named, typed columns.
 struct Rows {
@@ -151,11 +160,20 @@ fn subquery(select: &Select, catalog: &Catalog) -> Result<Rows, Error> {
             _ => panic!("an unnamed subquery column"),
         };
         let typed = bind(expr, &input.lookup())?;
-        let array = evaluate(&typed, &input.batch()).unwrap();
+        let array = eval(&typed, &input.batch(), expr)?;
         rows.columns.push((name, typed.data_type));
         rows.arrays.push(array);
     }
     Ok(rows)
+}
+
+/// `typed` over `batch`. A value that racewater does not support yet is a
+/// not supported error at `expr`, as when planning.
+fn eval(typed: &TypedExpr, batch: &RecordBatch, expr: &Expr) -> Result<ArrayRef, Error> {
+    evaluate(typed, batch).map_err(|error| {
+        assert_eq!(error.kind(), EvalErrorKind::NotSupported, "{error}");
+        Error::not_supported(expr.span(), error.message())
+    })
 }
 
 fn from(table: &TableRef, catalog: &Catalog) -> Result<Rows, Error> {
@@ -188,7 +206,7 @@ fn run(sql: &str) -> Result<Vec<String>, Error> {
         Some(filter) => {
             let typed = bind(filter, &input.lookup())?;
             assert_eq!(typed.data_type, SqlType::Boolean);
-            let array = evaluate(&typed, &batch).unwrap();
+            let array = eval(&typed, &batch, filter)?;
             let array = array.as_boolean();
             (0..array.len())
                 .map(|i| array.is_valid(i) && array.value(i))
@@ -209,7 +227,7 @@ fn run(sql: &str) -> Result<Vec<String>, Error> {
             kind: ExprKind::Cast(Box::new(typed)),
             data_type: SqlType::Varchar(MAX_LENGTH),
         };
-        let array = evaluate(&text, &batch).unwrap();
+        let array = eval(&text, &batch, expr)?;
         let array = array.as_string::<i32>();
         for (row, field) in fields.iter_mut().enumerate() {
             field.push(if array.is_null(row) {

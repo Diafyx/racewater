@@ -16,16 +16,17 @@ use std::collections::BTreeSet;
 const SHARED: [&str; 2] = ["ci", "build"];
 
 /// Every group in `.github/filters.yml`.
-pub(crate) const GROUPS: [&str; 6] = ["ci", "build", "rust", "flink", "docs", "repo"];
+pub(crate) const GROUPS: [&str; 7] = ["ci", "build", "rust", "flink", "strings", "docs", "repo"];
 
 /// The groups that select each job, besides the shared ones. `docs` and
 /// `repo` select no job of their own: `lint` checks them.
-const JOBS: [(&str, &[&str]); 5] = [
+const JOBS: [(&str, &[&str]); 6] = [
     ("test", &["rust"]),
     ("coverage", &["rust"]),
     ("deny", &["rust"]),
     ("flink-syntax", &["flink"]),
     ("flink-cases", &["flink"]),
+    ("java-strings", &["strings", "flink"]),
 ];
 
 /// Runs on every event.
@@ -182,8 +183,29 @@ mod tests {
                 "coverage",
                 "deny",
                 "flink-syntax",
-                "flink-cases"
+                "flink-cases",
+                "java-strings"
             ]
+        );
+    }
+
+    #[test]
+    fn strings_change_runs_java_strings_and_the_rust_jobs() {
+        // java17.txt is in both the rust and the strings groups.
+        assert_eq!(
+            running(&trigger("pull_request", "rust,strings", "")),
+            [
+                "lint",
+                "pr-size",
+                "test",
+                "coverage",
+                "deny",
+                "java-strings"
+            ]
+        );
+        assert_eq!(
+            running(&trigger("pull_request", "strings", "")),
+            ["lint", "pr-size", "java-strings"]
         );
     }
 
@@ -197,6 +219,7 @@ mod tests {
             "deny",
             "flink-syntax",
             "flink-cases",
+            "java-strings",
         ];
         assert_eq!(running(&trigger("pull_request", "ci", "")), all);
         assert_eq!(running(&trigger("pull_request", "build", "")), all);
@@ -215,7 +238,8 @@ mod tests {
                 "coverage",
                 "deny",
                 "flink-syntax",
-                "flink-cases"
+                "flink-cases",
+                "java-strings"
             ]
         );
     }
@@ -232,14 +256,18 @@ mod tests {
         assert_eq!(
             render(&select(&push).unwrap(), &[("macos-latest", "stable")]),
             concat!(
-                "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\nflink-syntax=true\nflink-cases=true\n",
+                "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\nflink-syntax=true\nflink-cases=true\njava-strings=true\n",
                 r#"test-matrix=[{"os":"macos-latest","toolchain":"stable"}]"#,
                 "\nallowed-skips=pr-size\n",
             )
         );
         let docs = trigger("pull_request", "docs", "");
         let text = render(&select(&docs).unwrap(), &test_legs(&docs));
-        assert!(text.ends_with("allowed-skips=test,coverage,deny,flink-syntax,flink-cases\n"));
+        assert!(
+            text.ends_with(
+                "allowed-skips=test,coverage,deny,flink-syntax,flink-cases,java-strings\n"
+            )
+        );
     }
 
     fn oses(trigger: &Trigger) -> Vec<&'static str> {

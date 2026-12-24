@@ -99,6 +99,11 @@ versions if a local result differs from CI.
 - `compat/cases/` holds Flink SQL jobs with the rows that Apache Flink
   produced for them, recorded in CI and never written by hand. See
   `compat/cases/README.md` for the format and how to record a new case.
+- `crates/functions/src/string/java17.txt` holds what Java's
+  `String.toUpperCase()` and `toLowerCase()` give for every Unicode code
+  point, made by the `java-strings` CI job and never written by hand.
+  racewater's `UPPER` and `LOWER` take their results from it. See
+  `crates/functions/src/string/case.rs`.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.
