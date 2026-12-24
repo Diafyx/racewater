@@ -66,7 +66,11 @@ pub(crate) fn evaluate_rows(
 
 /// The values of `expr` for the rows where `active` is true; the others are
 /// `NULL` and not computed.
-fn compute(expr: &TypedExpr, columns: &[ArrayRef], active: &[bool]) -> Result<Values, EvalError> {
+pub(crate) fn compute(
+    expr: &TypedExpr,
+    columns: &[ArrayRef],
+    active: &[bool],
+) -> Result<Values, EvalError> {
     let data_type = expr.data_type;
     match &expr.kind {
         ExprKind::Column(index) => {
@@ -143,6 +147,9 @@ fn compute(expr: &TypedExpr, columns: &[ArrayRef], active: &[bool]) -> Result<Va
                     if equal { None } else { x }
                 })
                 .collect())
+        }
+        ExprKind::Conditional(conditional) => {
+            crate::conditional::compute(conditional, data_type, columns, active)
         }
         ExprKind::Cast(operand) => {
             let values = compute(operand, columns, active)?;
@@ -353,7 +360,7 @@ fn as_i64(value: &Value, data_type: SqlType) -> i64 {
     }
 }
 
-fn as_f64(value: &Value, data_type: SqlType) -> f64 {
+pub(crate) fn as_f64(value: &Value, data_type: SqlType) -> f64 {
     match value {
         Value::Integer(i) => *i as f64,
         Value::Float(f) => f64::from(*f),
@@ -464,7 +471,7 @@ fn arithmetic(
 
 /// Java's `Double.compare`: `-0.0` is below `0.0`, and NaN equals NaN and
 /// is above everything else.
-fn java_double_compare(a: f64, b: f64) -> Ordering {
+pub(crate) fn java_double_compare(a: f64, b: f64) -> Ordering {
     let bits = |x: f64| {
         if x.is_nan() {
             0x7ff8_0000_0000_0000_i64
@@ -487,7 +494,7 @@ fn java_double_compare(a: f64, b: f64) -> Ordering {
 /// DECIMAL. A DOUBLE next to a FLOAT on its left is cast to FLOAT (the case
 /// `compare_approximate_and_decimal`: `CAST(x / 10 AS FLOAT) = x / 10` is
 /// TRUE). Other operands compare as [`compare`] does.
-fn compare_equal(left: (&Value, SqlType), right: (&Value, SqlType)) -> Option<Ordering> {
+pub(crate) fn compare_equal(left: (&Value, SqlType), right: (&Value, SqlType)) -> Option<Ordering> {
     let approximate = |t| matches!(t, SqlType::Float | SqlType::Double);
     if approximate(left.1) || approximate(right.1) {
         match rules::approximate_common_type(left.1, right.1) {
@@ -506,7 +513,7 @@ fn compare_equal(left: (&Value, SqlType), right: (&Value, SqlType)) -> Option<Or
 /// `DecimalDataUtils.compare`, which is Java's `Double.compare` (`0.0` is
 /// above `-0.0`, NaN above everything), and other numbers compare with
 /// Java's promotion to the wider type.
-fn compare(left: (&Value, SqlType), right: (&Value, SqlType)) -> Option<Ordering> {
+pub(crate) fn compare(left: (&Value, SqlType), right: (&Value, SqlType)) -> Option<Ordering> {
     let decimal = |t| matches!(t, SqlType::Decimal { .. });
     let approximate = |t| matches!(t, SqlType::Float | SqlType::Double);
     match (left.0, right.0) {
@@ -547,7 +554,7 @@ fn holds(op: ComparisonOp, order: Option<Ordering>) -> bool {
 }
 
 /// `CAST(value AS to)` for a value of type `from`; `None` is `NULL`.
-fn cast(value: &Value, from: SqlType, to: SqlType) -> Result<Option<Value>, EvalError> {
+pub(crate) fn cast(value: &Value, from: SqlType, to: SqlType) -> Result<Option<Value>, EvalError> {
     let value = match to {
         SqlType::Boolean => Value::Boolean(match value {
             Value::String(s) => java::parse_boolean(s).ok_or_else(|| {
