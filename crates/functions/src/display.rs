@@ -28,6 +28,7 @@ impl fmt::Display for TypedExpr {
             }
             ExprKind::Cast(e) => write!(f, "CAST({e} AS {})", self.data_type),
             ExprKind::NullIf(left, right) => write!(f, "NULLIF({left}, {right})"),
+            ExprKind::Hash { function, args } => crate::hash::write_call(f, *function, args),
         }
     }
 }

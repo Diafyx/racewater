@@ -20,6 +20,12 @@ arrow-array = { version = "60.1", default-features = false }
 arrow-schema = { version = "60.1", default-features = false }
 # The crates choose their features: the probe needs only `std`.
 sqlparser = { version = "0.64.0", default-features = false }
+# Hashing and encoding functions: RustCrypto's digests and the base64
+# crate. The functions write their own hexadecimal text.
+base64 = "0.23.1"
+md-5 = "0.11.0"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
 # A workspace crate that another one uses goes here as
 # `name = { version = "<workspace version>", path = "crates/<dir>" }`.
 # Publishing needs the `version`; release-please bumps it.

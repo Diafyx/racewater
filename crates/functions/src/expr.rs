@@ -9,6 +9,7 @@ use racewater_sql::ast::{self, BinaryOp, Expr, Literal, UnaryOp};
 use racewater_sql::types::{MAX_DECIMAL_PRECISION, SqlType};
 use racewater_sql::{Error, Span};
 
+use crate::hash::HashFunction;
 use crate::rules::{self, ArithmeticOp, ComparisonOp};
 
 /// A value of a literal.
@@ -86,6 +87,13 @@ pub enum ExprKind {
     /// rewrites it to `CASE x WHEN y THEN NULL ELSE x END`, of the type of
     /// `x`.
     NullIf(Box<TypedExpr>, Box<TypedExpr>),
+    /// A hashing or encoding function, such as `MD5(s)` or `SHA2(s, 256)`.
+    Hash {
+        /// The function.
+        function: HashFunction,
+        /// The operands, in order.
+        args: Vec<TypedExpr>,
+    },
 }
 
 impl TypedExpr {
@@ -130,6 +138,7 @@ impl TypedExpr {
             | ExprKind::And(left, right)
             | ExprKind::Or(left, right)
             | ExprKind::NullIf(left, right) => vec![left, right],
+            ExprKind::Hash { args, .. } => args.iter().collect(),
         }
     }
 }
@@ -217,7 +226,7 @@ impl ColumnLookup for Columns {
 ///
 /// A column that does not exist, operands that Flink rejects, and every
 /// part whose Flink behaviour racewater does not follow yet, such as a
-/// function call other than `NULLIF`, the special syntax of the other
+/// function racewater does not have, the special syntax of the other
 /// built-in functions (`CASE`, `LIKE`, `IN`, `TRIM`, `||` and the like),
 /// `NULL` outside `CAST(NULL AS type)`, or a constant
 /// expression that fails when computed (Flink computes those while
@@ -268,6 +277,8 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
         Expr::Function { name, args, span } => {
             if !name.quoted && name.value.eq_ignore_ascii_case("NULLIF") {
                 nullif(args, *span, columns)?
+            } else if let Some(typed) = crate::hash::bind(name, args, *span, columns)? {
+                typed
             } else {
                 return Err(Error::not_supported(
                     *span,
