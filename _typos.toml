@@ -1,2 +1,13 @@
 [files]
-extend-exclude = ["CHANGELOG.md", "Cargo.lock", "LICENSE", "package-lock.json"]
+extend-exclude = [
+  "CHANGELOG.md",
+  "Cargo.lock",
+  "LICENSE",
+  "package-lock.json",
+  "crates/functions/src/string/java17.txt",
+]
+
+# Cut-off words in test data (LEFT, SUBSTRING and similar results).
+[default.extend-words]
+Hel = "Hel"
+Worl = "Worl"

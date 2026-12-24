@@ -14,13 +14,15 @@
 //!
 //! Flink computes a few forms in a way that differs from standard SQL, and
 //! racewater copies such a form only once a recorded case shows what Flink
-//! does. Until then these stop with a not supported error: at planning
-//! time, the characters of `TRIM` other than a string literal, and a
-//! literal that starts with a space but is not one space (Flink may read
-//! it as one space); at run time, `SUBSTRING` from a position below 1 or
-//! with a negative length, `LOCATE` from a position below 1 or of an empty
-//! string from a position above 1, and `OVERLAY` from a position outside
-//! the string or of a length below 1.
+//! does. The cases in `compat/cases/string_*_quirks` show these, which
+//! racewater copies: `SUBSTRING` from a position of 0 or below and with a
+//! negative length (`NULL`), `LOCATE` from a position of 0 or below and of
+//! an empty string from any position, `OVERLAY` from a position outside
+//! the string, of a length of 0 or below, and from a position inside a
+//! character outside the Basic Multilingual Plane, and the characters of
+//! `TRIM` that are a `CONCAT` result starting with a space (only spaces
+//! are trimmed then). What no case shows stops with a not supported
+//! error; see [`trim_characters`], [`locate`] and [`overlay`].
 
 use std::fmt;
 
@@ -167,18 +169,18 @@ pub(crate) fn bind_function(
     let Some(&(_, function)) = found else {
         return Ok(None);
     };
-    if matches!(
-        function,
-        StringFunction::Ltrim | StringFunction::Rtrim | StringFunction::Btrim
-    ) && let Some(characters) = args.get(1)
-    {
-        trim_characters(function, characters)?;
-    }
-    let args = args
+    let bound = args
         .iter()
         .map(|arg| bind_expr(arg, columns))
         .collect::<Result<Vec<_>, _>>()?;
-    typed(function, args, span).map(Some)
+    if matches!(
+        function,
+        StringFunction::Ltrim | StringFunction::Rtrim | StringFunction::Btrim
+    ) && let (Some(characters), Some(typed)) = (args.get(1), bound.get(1))
+    {
+        trim_characters(function, characters, typed)?;
+    }
+    typed(function, bound, span).map(Some)
 }
 
 /// The typed form of `TRIM`, `POSITION`, `SUBSTRING` or `OVERLAY`.
@@ -192,10 +194,7 @@ pub(crate) fn bind_syntax(expr: &Expr, columns: &dyn ColumnLookup) -> Result<Typ
         } => {
             let function = StringFunction::Trim(*side);
             let mut parts = vec![expr.as_ref()];
-            if let Some(characters) = characters {
-                trim_characters(function, characters)?;
-                parts.push(characters.as_ref());
-            }
+            parts.extend(characters.as_deref());
             (function, parts, *span)
         }
         Expr::Position {
@@ -231,9 +230,14 @@ pub(crate) fn bind_syntax(expr: &Expr, columns: &dyn ColumnLookup) -> Result<Typ
         other => return Err(Error::not_supported(other.span(), "this expression")),
     };
     let args = parts
-        .into_iter()
+        .iter()
         .map(|part| bind_expr(part, columns))
         .collect::<Result<Vec<_>, _>>()?;
+    if let (StringFunction::Trim(_), Some(characters), Some(typed)) =
+        (function, parts.get(1), args.get(1))
+    {
+        trim_characters(function, characters, typed)?;
+    }
     typed(function, args, span)
 }
 
@@ -255,38 +259,70 @@ fn typed(function: StringFunction, args: Vec<TypedExpr>, span: Span) -> Result<T
     })
 }
 
-/// Checks the characters that `TRIM`, `LTRIM`, `RTRIM` or `BTRIM` trims.
+/// Checks the characters that `TRIM`, `LTRIM`, `RTRIM` or `BTRIM` trims:
+/// `characters` as written and `typed` as bound.
 ///
 /// Flink's `BinaryStringDataUtil.isSpaceString` takes the characters for
-/// one space if they are a Java `String` equal to `" "`, or, when they are
-/// UTF-8 bytes, if only their first byte is a space. Which of the two a
-/// value is depends on how Flink made it, so racewater takes only string
-/// literals that read the same either way: one space, or text that does
-/// not start with a space.
-fn trim_characters(function: StringFunction, characters: &Expr) -> Result<(), Error> {
+/// one space, and trims only spaces, if they are a Java `String` equal to
+/// `" "`, or, when they are UTF-8 bytes, if only their first byte is a
+/// space. Which of the two a value is depends on how Flink made it.
+/// `compat/cases/string_trim_quirks` shows both:
+///
+/// - a string literal is a Java `String`: `TRIM(BOTH ' x' FROM ...)`
+///   trims a set of characters (one space trims spaces either way);
+/// - a `CONCAT` result is bytes: `TRIM(BOTH CONCAT(' ', s) FROM ...)` and
+///   `LTRIM(..., CONCAT(' ', s))` trim only spaces. racewater takes it only
+///   when the `CONCAT` reads a column, since Flink may compute a constant
+///   one while planning and make a literal of it.
+///
+/// `BTRIM` is a function class of its own in Flink, which no case shows
+/// with such characters: it takes only literals that do not start with a
+/// space, and one space. Every other form of characters is not supported.
+fn trim_characters(
+    function: StringFunction,
+    characters: &Expr,
+    typed: &TypedExpr,
+) -> Result<(), Error> {
+    let btrim = function == StringFunction::Btrim;
     match characters {
         Expr::Literal {
             value: Literal::String(text),
             ..
-        } if text == " " || !text.starts_with(' ') => Ok(()),
+        } if !btrim || text == " " || !text.starts_with(' ') => Ok(()),
         Expr::Literal {
             value: Literal::String(_),
             span,
         } => Err(Error::not_supported(
             *span,
-            format!(
-                "{function} with characters that start with a space: Flink may trim only spaces \
-                 then, which is not checked yet"
-            ),
+            "BTRIM with characters that start with a space: Flink may trim only spaces then, \
+             which is not checked yet",
         )),
+        _ if !btrim && is_concat_of_column(typed) => Ok(()),
         other => Err(Error::not_supported(
             other.span(),
             format!(
-                "{function} with characters that are not a string literal: what Flink trims \
-                 then is not checked yet"
+                "{function} with characters that are not a string literal{}: what Flink trims \
+                 then is not checked yet",
+                if btrim {
+                    ""
+                } else {
+                    " or a CONCAT of a column"
+                }
             ),
         )),
     }
+}
+
+/// Whether `typed` is a `CONCAT` call that reads a column: a value that
+/// Flink's `BinaryStringDataUtil.concat` makes as UTF-8 bytes.
+fn is_concat_of_column(typed: &TypedExpr) -> bool {
+    matches!(
+        typed.kind,
+        ExprKind::String {
+            function: StringFunction::Concat,
+            ..
+        }
+    ) && typed.column_refs().next().is_some()
 }
 
 /// Checks that `function` takes `count` arguments: from `min` to `max`.
@@ -451,13 +487,18 @@ fn result_type(function: StringFunction, types: &[SqlType], span: Span) -> Resul
     }
 }
 
-/// Computes `function` for the rows where `active` is true; `args` holds
-/// each argument's values.
+/// Computes `function` of the arguments `operands` for the rows where
+/// `active` is true; `args` holds each argument's values.
 pub(crate) fn evaluate(
     function: StringFunction,
+    operands: &[TypedExpr],
     args: &[Vec<Option<Value>>],
     active: &[bool],
 ) -> Result<Vec<Option<Value>>, EvalError> {
+    let characters = match operands.get(1) {
+        Some(typed) if is_concat_of_column(typed) => Characters::Bytes,
+        _ => Characters::Text,
+    };
     active
         .iter()
         .enumerate()
@@ -472,13 +513,23 @@ pub(crate) fn evaluate(
             if function == StringFunction::ConcatWs {
                 return Ok(concat_ws_nullable(&values).map(Value::String));
             }
-            values
-                .into_iter()
-                .collect::<Option<Vec<&Value>>>()
-                .map(|values| compute(function, &values))
-                .transpose()
+            match values.into_iter().collect::<Option<Vec<&Value>>>() {
+                Some(values) => compute(function, &values, characters),
+                None => Ok(None),
+            }
         })
         .collect()
+}
+
+/// How Flink holds the characters of a `TRIM`, `LTRIM` or `RTRIM` (see
+/// [`trim_characters`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Characters {
+    /// A Java `String`: a set of characters, also when it starts with a
+    /// space.
+    Text,
+    /// UTF-8 bytes: only spaces are trimmed when the first byte is a space.
+    Bytes,
 }
 
 /// The text of a string value; binding gives no other value here.
@@ -502,13 +553,21 @@ fn int_value(n: usize) -> Value {
     Value::Integer(i64::try_from(n).unwrap_or(i64::MAX))
 }
 
-/// `function` on one row whose arguments are all not `NULL`.
-fn compute(function: StringFunction, values: &[&Value]) -> Result<Value, EvalError> {
+/// `function` on one row whose arguments are all not `NULL`; `None` is
+/// `NULL`. `characters` says how Flink holds the characters of a trim.
+fn compute(
+    function: StringFunction,
+    values: &[&Value],
+    characters: Characters,
+) -> Result<Option<Value>, EvalError> {
     let text = |i: usize| values.get(i).map_or("", |v| as_text(v));
     let int = |i: usize| values.get(i).map(|v| as_int(v));
     let s = text(0);
-    let characters = values.get(1).map(|v| as_text(v));
-    Ok(match function {
+    let trimmed = |side| -> Result<Option<Value>, EvalError> {
+        let set = trim_set(function, values.get(1).map(|v| as_text(v)), characters)?;
+        Ok(Some(Value::String(trim(s, set, side))))
+    };
+    Ok(Some(match function {
         StringFunction::ConcatOperator | StringFunction::Concat => {
             Value::String(values.iter().map(|v| as_text(v)).collect())
         }
@@ -520,19 +579,20 @@ fn compute(function: StringFunction, values: &[&Value]) -> Result<Value, EvalErr
         StringFunction::Lower => Value::String(case::convert(s, Case::Lower)?),
         StringFunction::Initcap => Value::String(initcap(s)),
         StringFunction::Substring | StringFunction::Substr => {
-            Value::String(substring(function, s, int(1).unwrap_or(1), int(2))?)
+            let length = int(2).unwrap_or(i32::MAX.into());
+            return Ok(substring_sql(s, int(1).unwrap_or(1), length).map(Value::String));
         }
         StringFunction::Left => Value::String(left(s, int(1).unwrap_or(0))),
         StringFunction::Right => Value::String(right(s, int(1).unwrap_or(0))),
         StringFunction::Position => position(text(0), text(1)),
         StringFunction::Instr => position(text(1), text(0)),
         StringFunction::Locate => locate(text(0), text(1), int(2).unwrap_or(1))?,
-        StringFunction::Trim(side) => Value::String(trim(s, characters, side)),
-        StringFunction::Ltrim => Value::String(trim(s, characters, TrimSide::Leading)),
-        StringFunction::Rtrim => Value::String(trim(s, characters, TrimSide::Trailing)),
-        StringFunction::Btrim => Value::String(trim(s, characters, TrimSide::Both)),
+        StringFunction::Trim(side) => return trimmed(side),
+        StringFunction::Ltrim => return trimmed(TrimSide::Leading),
+        StringFunction::Rtrim => return trimmed(TrimSide::Trailing),
+        StringFunction::Btrim => return trimmed(TrimSide::Both),
         StringFunction::Overlay => Value::String(overlay(s, text(1), int(2).unwrap_or(1), int(3))?),
-    })
+    }))
 }
 
 /// `CONCAT_WS` of one row: `NULL` if the separator is, and the other
@@ -580,10 +640,12 @@ fn initcap(s: &str) -> String {
         .collect()
 }
 
-/// Flink's `BinaryStringDataUtil.substringSQL(s, pos, length)`, in code
-/// points: `None` for a negative length; from `pos` (from 1) when it is
+/// `SUBSTRING(s FROM pos FOR length)` and `SUBSTR`: Flink's
+/// `BinaryStringDataUtil.substringSQL(s, pos, length)`, in code points:
+/// `None` (`NULL`) for a negative length; from `pos` (from 1) when it is
 /// positive, from the start when it is 0, and counted from the end when it
-/// is negative.
+/// is negative. `compat/cases/string_substring_quirks` shows each of these
+/// (`FROM 0`, `-2`, `-5` and the lengths -2, -1 and 0).
 fn substring_sql(s: &str, pos: i64, length: i64) -> Option<String> {
     if length < 0 {
         return None;
@@ -604,35 +666,6 @@ fn substring_sql(s: &str, pos: i64, length: i64) -> Option<String> {
     };
     let index = |n: i64| usize::try_from(n).unwrap_or(0);
     Some(char_substring(s, index(start), index(end)).to_owned())
-}
-
-/// `SUBSTRING(s FROM pos [FOR length])` and `SUBSTR`.
-///
-/// # Errors
-///
-/// A position below 1 or a negative length: Flink's result for them
-/// (counted from the end, or `NULL`) is not checked yet.
-fn substring(
-    function: StringFunction,
-    s: &str,
-    pos: i64,
-    length: Option<i64>,
-) -> Result<String, EvalError> {
-    if pos < 1 {
-        return Err(EvalError::not_supported(format!(
-            "{function} from position {pos}: what Flink gives for a position below 1 is not \
-             checked yet"
-        )));
-    }
-    if let Some(length) = length
-        && length < 0
-    {
-        return Err(EvalError::not_supported(format!(
-            "{function} with the negative length {length}: Flink gives NULL, which is not \
-             checked yet"
-        )));
-    }
-    Ok(substring_sql(s, pos, length.unwrap_or(i32::MAX.into())).unwrap_or_default())
 }
 
 /// `LEFT(s, n)`, as Flink's `StringCallGen.generateLeft`: the empty string
@@ -664,28 +697,48 @@ fn position(needle: &str, haystack: &str) -> Value {
 }
 
 /// `LOCATE(needle, haystack, from)`: Flink's `SqlFunctionUtils.position`
-/// from code point `from` (from 1).
+/// from code point `from` (from 1). As `compat/cases/string_locate_quirks`
+/// shows, a `from` of 0 or below searches from the start, and an empty
+/// needle is at 1 whatever `from` is.
 ///
 /// # Errors
 ///
-/// `from` below 1, where Flink searches from the start, and an empty needle
-/// with `from` above 1, where Flink gives 1: neither is checked yet.
+/// `from` of -2147483648, for which Flink's `from - 1` wraps around in a
+/// Java `int`: what it gives then is not checked yet.
 fn locate(needle: &str, haystack: &str, from: i64) -> Result<Value, EvalError> {
-    if from < 1 {
+    if from <= i64::from(i32::MIN) {
         return Err(EvalError::not_supported(format!(
-            "LOCATE from position {from}: Flink searches from the start then, which is not \
-             checked yet"
-        )));
-    }
-    if needle.is_empty() && from > 1 {
-        return Err(EvalError::not_supported(format!(
-            "LOCATE of an empty string from position {from}: Flink gives 1, which is not \
+            "LOCATE from position {from}: Flink's Java int wraps around then, which is not \
              checked yet"
         )));
     }
     Ok(int_value(
         index_of(haystack, needle, from - 1).map_or(0, |i| i + 1),
     ))
+}
+
+/// The characters that `function` trims, of the `given` ones held as
+/// `held`: `None` trims spaces. Characters held as bytes whose first byte
+/// is a space trim only spaces (Flink's `isSpaceString`, shown by
+/// `compat/cases/string_trim_quirks`).
+///
+/// # Errors
+///
+/// Empty characters held as bytes: Flink's `isSpaceString` reads a byte
+/// past their end, and what it finds there is not checked.
+fn trim_set(
+    function: StringFunction,
+    given: Option<&str>,
+    held: Characters,
+) -> Result<Option<&str>, EvalError> {
+    match (given, held) {
+        (Some(""), Characters::Bytes) => Err(EvalError::not_supported(format!(
+            "{function} with characters that are an empty CONCAT result: Flink reads a byte past \
+             their end, which is not checked yet"
+        ))),
+        (Some(text), Characters::Bytes) if text.starts_with(' ') => Ok(None),
+        _ => Ok(given),
+    }
 }
 
 /// Flink's `BinaryStringDataUtil.trim`, `trimLeft` and `trimRight`: the
@@ -709,47 +762,76 @@ fn trim(s: &str, characters: Option<&str>, side: TrimSide) -> String {
 /// `SqlFunctionUtils.overlay`, in UTF-16 units. Without a length, the
 /// length is the replacement's.
 ///
+/// As `compat/cases/string_overlay_quirks` shows, a start of 0 or below or
+/// past the end gives `s` unchanged, a length of 0 or below (also that of
+/// an empty replacement without `FOR`) drops the rest of `s`, and a start
+/// inside a character outside the Basic Multilingual Plane leaves half of
+/// it, which Flink stores as `?` (see [`overlay_text`]).
+///
 /// # Errors
 ///
-/// A start outside `s` (Flink gives `s` unchanged), a length below 1
-/// (Flink drops the rest of `s`), a start and length past what a Java
-/// `int` holds, and a cut through a character outside the Basic
-/// Multilingual Plane: none of them is checked yet.
+/// A length that is not a Java `int` (Flink casts it to one), a start and
+/// length past what a Java `int` holds, and a cut that leaves the second
+/// half of a character: none of them is checked yet.
 fn overlay(
     s: &str,
     replacement: &str,
     start: i64,
     length: Option<i64>,
 ) -> Result<String, EvalError> {
+    let text = s;
     let s = utf16_units(s);
     let replacement = utf16_units(replacement);
     let units = |v: &[u16]| i64::try_from(v.len()).unwrap_or(i64::MAX);
     let length = length.unwrap_or(units(&replacement));
     if start < 1 || start > units(&s) {
+        return Ok(text.to_owned());
+    }
+    if i32::try_from(length).is_err() {
         return Err(EvalError::not_supported(format!(
-            "OVERLAY from position {start}, outside the string: Flink gives the string \
-             unchanged, which is not checked yet"
+            "OVERLAY of length {length}: Flink casts it to a Java int, which is not checked yet"
         )));
     }
-    if length < 1 {
-        return Err(EvalError::not_supported(format!(
-            "OVERLAY of length {length}: Flink drops the rest of the string, which is not \
-             checked yet"
-        )));
-    }
-    if start.saturating_add(length) > i64::from(i32::MAX) {
+    if start + length > i64::from(i32::MAX) {
         return Err(EvalError::not_supported(format!(
             "OVERLAY from position {start} of length {length}: past what Flink's Java int \
              holds"
         )));
     }
-    // Both fit an i32 and are at least 1.
+    // The start is from 1 to the length of `s`.
     let index = |n: i64| usize::try_from(n).unwrap_or(0);
-    let (start, length) = (index(start), index(length));
+    let start = index(start);
     let mut out = s[..start - 1].to_vec();
     out.extend_from_slice(&replacement);
-    if start + length <= s.len() {
-        out.extend_from_slice(&s[start - 1 + length..]);
+    if length > 0 && start + index(length) <= s.len() {
+        out.extend_from_slice(&s[start - 1 + index(length)..]);
+    }
+    overlay_text(&out)
+}
+
+/// The text of the UTF-16 `units` that `OVERLAY` computed. Flink stores the
+/// first half of a character outside the Basic Multilingual Plane, left
+/// alone, as `?`: `OVERLAY(CONCAT('a😀b', s) PLACING 'X' FROM 3)` gives
+/// `a?Xb1` in `compat/cases/string_overlay_quirks`.
+///
+/// # Errors
+///
+/// [`NotSupported`](crate::EvalErrorKind::NotSupported) for the second
+/// half of such a character left alone, which no case shows.
+fn overlay_text(units: &[u16]) -> Result<String, EvalError> {
+    let high = |unit: u16| (0xd800..0xdc00).contains(&unit);
+    let low = |unit: u16| (0xdc00..0xe000).contains(&unit);
+    let mut out = units.to_vec();
+    let mut i = 0;
+    while i < out.len() {
+        if high(out[i]) {
+            if out.get(i + 1).is_some_and(|&next| low(next)) {
+                i += 1;
+            } else {
+                out[i] = u16::from(b'?');
+            }
+        }
+        i += 1;
     }
     from_utf16(&out, "OVERLAY")
 }

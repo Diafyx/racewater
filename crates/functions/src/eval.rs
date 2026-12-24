@@ -156,7 +156,7 @@ fn compute(expr: &TypedExpr, columns: &[ArrayRef], active: &[bool]) -> Result<Va
                 .iter()
                 .map(|arg| compute(arg, columns, active))
                 .collect::<Result<Vec<_>, EvalError>>()?;
-            crate::string::evaluate(*function, &values, active)
+            crate::string::evaluate(*function, args, &values, active)
         }
     }
 }
