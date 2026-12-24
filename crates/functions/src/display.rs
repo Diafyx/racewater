@@ -9,7 +9,8 @@ use crate::expr::{ExprKind, TypedExpr, Value};
 /// The expression in one line: `$i` for column `i` of the input, every
 /// operator in parentheses, as in `(($0 + 1) > 10)`, `CAST(x AS T)`,
 /// `NULLIF(a, b)`, the string functions (as in `UPPER($0)`, `($0 || 'x')` and
-/// `TRIM(BOTH FROM $0)`), and `CAST(NULL AS T)` for a `NULL` literal. A string is
+/// `TRIM(BOTH FROM $0)`), the pattern functions (as in `($0 LIKE 'a%')` and
+/// `REGEXP($0, 'a+')`), and `CAST(NULL AS T)` for a `NULL` literal. A string is
 /// in single quotes, with `''` for a quote; a DECIMAL has its scale.
 impl fmt::Display for TypedExpr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -30,6 +31,9 @@ impl fmt::Display for TypedExpr {
             ExprKind::Cast(e) => write!(f, "CAST({e} AS {})", self.data_type),
             ExprKind::NullIf(left, right) => write!(f, "NULLIF({left}, {right})"),
             ExprKind::String { function, args } => crate::string::write_call(f, *function, args),
+            ExprKind::Pattern { function, args, .. } => {
+                crate::pattern::write_call(f, *function, args)
+            }
         }
     }
 }

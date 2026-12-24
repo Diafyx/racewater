@@ -14,6 +14,7 @@ categories.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
 racewater-sql.workspace = true
+regex.workspace = true
 
 [lints]
 workspace = true

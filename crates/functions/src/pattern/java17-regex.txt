@@ -1,0 +1,179 @@
+# java: 17
+"abc" "xabcyabc" -> false [1,4] [5,8]
+"A" "a" -> false
+"a\\.b" "a.b axb" -> false [0,3]
+"\\$\\^\\*\\+\\?\\(\\)\\[\\]\\{\\}\\|\\\\" "$^*+?()[]{}|\\" -> true [0,13]
+"\\t\\n\\r" "a\t\n\rb" -> false [1,4]
+"\\a\\e\\f" "\u0007\u001b\u000c" -> true [0,3]
+"\\x41\\u0042\\x{43}\\0104\\012" "ABCD\n" -> true [0,5]
+"\\0101\\07\\0400" "A\u0007 0" -> true [0,4]
+"\\x{e9}\\u00e9" "\u00e9\u00e9" -> true [0,2]
+"\\-\\#\\ \\!\\~" "-# !~" -> true [0,5]
+"\\Qa.b\\Eb" "a.bb" -> true [0,4]
+"\\Qa.b" "a.b axb" -> false [0,3]
+"\\Qa\\b\\E" "a\\b" -> true [0,3]
+"]" "a]" -> false [1,2]
+"}" "a}" -> false [1,2]
+"-" "a-b" -> false [1,2]
+"#" "a#" -> false [1,2]
+" " "a b" -> false [1,2]
+"\u00e9" "caf\u00e9" -> false [3,4]
+"a.c" "abc a\nc a\rc a\u0085c a\u2028c a\u2029c a\u000bc" -> false [0,3] [24,27]
+"." "\r\n" -> false
+"(?s)a.c" "a\nc a\rc" -> false [0,3] [4,7]
+"(?s:a.c)" "a\nc a\u2028c" -> false [0,3] [4,7]
+"(?s:a.)." "a\n\nab\n" -> false
+"(?-s:a.)" "a\nab" -> false [2,4]
+"a(?s:.*)" "xab\ncd" -> false [1,6]
+"^(?s:.*)a(?s:.*)$" "b\nab" -> true [0,4]
+"^a.(?s:.*)$" "a\nb ab" -> false
+"\\d+" "ab123c45" -> false [2,5] [6,8]
+"\\D+" "ab123c" -> false [0,2] [5,6]
+"\\w+" "foo_bar9 baz" -> false [0,8] [9,12]
+"\\W+" "a-b c" -> false [1,2] [3,4]
+"\\s+" "a \t\n\u000b\u000c\rb" -> false [1,7]
+"\\S+" "a b" -> false [0,1] [2,3]
+"\\w" "\u00e9\u00e8" -> false
+"\\d" "\u0661\u0967" -> false
+"\\s" "\u00a0\u2028\u0085" -> false
+"\\h+" "a\u00a0 \tb\u2000\u200ac\u3000\u180e" -> false [1,4] [5,7] [8,10]
+"\\v+" "a\n\u000b\u000c\r\u0085\u2028\u2029b" -> false [1,8]
+"\\H+" "a b" -> false [0,1] [2,3]
+"\\V+" "a\nb" -> false [0,1] [2,3]
+"[a-c]+" "xabcd" -> false [1,4]
+"[^a-c]+" "abxyz" -> false [2,5]
+"[^a]" "\n" -> true [0,1]
+"[a-]+" "a-b" -> false [0,2]
+"[-a]+" "x-a" -> false [1,3]
+"[^-a]+" "-ab" -> false [2,3]
+"[\\d_]+" "a1_2b" -> false [1,4]
+"[^\\d]+" "12ab3" -> false [2,4]
+"[\\D]+" "12ab3" -> false [2,4]
+"[\\w&]+" "a&b c" -> false [0,3] [4,5]
+"[.]" "a.b" -> false [1,2]
+"[$^]+" "a^$" -> false [1,3]
+"[a^]+" "^a" -> true [0,2]
+"[\\]]" "a]b" -> false [1,2]
+"[\\\\]" "a\\b" -> false [1,2]
+"[\\[]" "a[b" -> false [1,2]
+"[\\x41-\\x43]+" "ABCD" -> false [0,3]
+"[\\u0041-C]+" "ABCD" -> false [0,3]
+"[\\t\\n]+" "a\t\nb" -> false [1,3]
+"[\\s\\d]+" "a 1\t2b" -> false [1,5]
+"[\\p{Alpha}]+" "a1b" -> false [0,1] [2,3]
+"[^\\p{Alpha}]+" "a12b" -> false [1,3]
+"[\\P{Digit}]+" "1ab2" -> false [1,3]
+"[\u00e0-\u00ff]+" "a\u00e9\u00ff\u0100" -> false [1,3]
+"\\p{Alpha}+" "ab1C" -> false [0,2] [3,4]
+"\\p{Alpha}" "\u00e9" -> false
+"\\p{Punct}+" "a!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~b" -> false [1,33]
+"\\p{Upper}" "aBc" -> false [1,2]
+"\\p{Lower}+" "ABcd" -> false [2,4]
+"\\P{Digit}+" "12ab" -> false [2,4]
+"\\p{Digit}+" "a12" -> false [1,3]
+"\\p{Alnum}+" "ab_12" -> false [0,2] [3,5]
+"\\p{Space}+" "a \t\n\u000b\u000c\rb" -> false [1,7]
+"\\p{XDigit}+" "0x1fG" -> false [0,1] [2,4]
+"\\p{Cntrl}+" "a\t\u007f\u0000b" -> false [1,4]
+"\\p{Graph}+" "a b!" -> false [0,1] [2,4]
+"\\p{Print}+" "a b\n" -> false [0,3]
+"\\p{Blank}+" "a \tb" -> false [1,3]
+"\\p{ASCII}+" "ab\u00e9" -> false [0,2]
+"a|b|" "cab" -> false [0,0] [1,2] [2,3] [3,3]
+"(a)|(b)" "ab" -> false [0,1;0,1;-] [1,2;-;1,2]
+"(a)(b)?" "a ab" -> false [0,1;0,1;-] [2,4;2,3;3,4]
+"(a)?b" "b ab" -> false [0,1;-] [2,4;2,3]
+"(a|ab)(c|bcd)(d*)" "abcd" -> true [0,4;0,1;1,4;4,4]
+"(?:a|b)+" "abba c" -> false [0,4]
+"(?:ab)?c" "c abc" -> false [0,1] [2,5]
+"(?<name>a)(b)" "ab" -> true [0,2;0,1;1,2]
+"(?<n1>x)(?:y)(z)" "xyz" -> true [0,3;0,1;2,3]
+"((a)b)" "ab" -> true [0,2;0,2;0,1]
+"()" "ab" -> false [0,0;0,0] [1,1;1,1] [2,2;2,2]
+"(a)()" "a" -> true [0,1;0,1;1,1]
+"x(?:)y" "xy" -> true [0,2]
+"a*" "baaab" -> false [0,0] [1,4] [4,4] [5,5]
+"a+" "baaab" -> false [1,4]
+"a?" "ba" -> false [0,0] [1,2] [2,2]
+"a*?" "aa" -> true [0,0] [1,1] [2,2]
+"a+?" "aa" -> true [0,1] [1,2]
+"a??" "a" -> true [0,0] [1,1]
+"x*" "abc" -> false [0,0] [1,1] [2,2] [3,3]
+"" "abc" -> false [0,0] [1,1] [2,2] [3,3]
+"a{2}" "aaaaa" -> false [0,2] [2,4]
+"a{2,}" "aaaaa" -> true [0,5]
+"a{2,3}" "aaaaa" -> false [0,3] [3,5]
+"a{2,3}?" "aaaaa" -> false [0,2] [2,4]
+"a{0}" "aa" -> false [0,0] [1,1] [2,2]
+"a{0,1}" "aa" -> false [0,1] [1,2] [2,2]
+"a{1}b" "ab" -> true [0,2]
+"[ab]{2}" "abba" -> false [0,2] [2,4]
+"(?:ab){2,}" "abababa" -> false [0,6]
+"<.+?>" "<a><b>" -> true [0,3] [3,6]
+"<.+>" "<a><b>" -> true [0,6]
+"(a)?(?:b|c)*" "bcabc" -> false [0,2;-] [2,5;2,3] [5,5;-]
+"\\d{2,4}?" "12345" -> false [0,2] [2,4]
+"^a" "aa" -> false [0,1]
+"a$" "aa" -> false [1,2]
+"^$" "" -> true [0,0]
+"$" "ab" -> false [2,2]
+"^" "ab" -> false [0,0]
+"\\Aab\\z" "ab" -> true [0,2]
+"b\\Z" "ab" -> false [1,2]
+"\\z" "ab" -> false [2,2]
+"\\ba\\w*" "an apple, a cat" -> false [0,2] [3,8] [10,11]
+"\\Ba" "aaa ba" -> false [1,2] [2,3] [5,6]
+"\\b" "ab cd" -> false [0,0] [2,2] [3,3] [5,5]
+"\\B" "ab cd" -> false [1,1] [4,4]
+"a\\b" "a_b a-b" -> false [4,5]
+"(?s:.*)a" "b\na" -> true [0,3]
+"a.c" "a\nc" -> false
+"\\[a\\]" "[a]" -> true [0,3]
+"a\\%b_" "a%b_" -> true [0,4]
+"(?s:.*)\\\\(?s:.*)" "a\\b" -> true [0,3]
+"[\\p{Alpha}]+" "ab" -> true [0,2]
+"[ ]" "a b" -> false [1,2]
+"(?:a|b)*c" "abc" -> true [0,3]
+"(" "a" -> invalid
+"(a" "a" -> invalid
+")" "a" -> invalid
+"a)" "a" -> invalid
+"(a))" "a" -> invalid
+"[" "a" -> invalid
+"[a" "a" -> invalid
+"[a-" "a" -> invalid
+"[^" "a" -> invalid
+"*a" "a" -> invalid
+"+" "a" -> invalid
+"?" "a" -> invalid
+"a|*" "a" -> invalid
+"(*)" "a" -> invalid
+"(?:+)" "a" -> invalid
+"a\\" "a" -> invalid
+"\\" "a" -> invalid
+"{" "a" -> invalid
+"a{" "a" -> invalid
+"a{x}" "a" -> invalid
+"a{,2}" "a" -> invalid
+"a{1,2" "a" -> invalid
+"a{1, 2}" "a" -> invalid
+"a{3,2}" "a" -> invalid
+"${name}" "a" -> invalid
+"[z-a]" "a" -> invalid
+"[\\x43-\\x41]" "a" -> invalid
+"\\y" "a" -> invalid
+"\\i" "a" -> invalid
+"\\g" "a" -> invalid
+"\\m" "a" -> invalid
+"\\q" "a" -> invalid
+"\\C" "a" -> invalid
+"\\0" "a" -> invalid
+"\\08" "a" -> invalid
+"\\xG1" "a" -> invalid
+"\\x4" "a" -> invalid
+"\\x{}" "a" -> invalid
+"\\x{110000}" "a" -> invalid
+"\\x{41" "a" -> invalid
+"\\u12" "a" -> invalid
+"\\u12G4" "a" -> invalid
+"[\\y]" "a" -> invalid
