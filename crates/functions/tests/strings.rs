@@ -290,6 +290,20 @@ fn upper_lower_and_initcap() {
         SqlType::Char(5),
         ["Ab   ", "1    ", "null", "     "],
     );
+    // Outside ASCII, with the table of Java's results.
+    check(
+        "UPPER(u)",
+        STRING,
+        ["A\u{1f600}B", "\u{c9}", "null", "\u{1f600}"],
+    );
+    check(
+        "LOWER(CAST('\u{39f}\u{394}\u{39f}\u{3a3}' AS VARCHAR(10)))",
+        SqlType::Varchar(10),
+        ["\u{3bf}\u{3b4}\u{3bf}\u{3c2}"; 4],
+    );
+    let (kind, message) = bind_error("LOWER(CAST('\u{391}\u{3a3}-' AS VARCHAR(5)))");
+    assert_eq!(kind, ErrorKind::NotSupported);
+    assert!(message.contains("LOWER of a capital sigma"), "{message}");
     rejected(
         ErrorKind::Invalid,
         &[
@@ -330,11 +344,15 @@ fn substring_counts_code_points() {
         STRING,
         ["Hello World", " MiXeD a1B ", "null", ""],
     );
-    fails_at_run_time("SUBSTRING(a, i)", "SUBSTRING from position -1");
-    fails_at_run_time("SUBSTR(a, 1, i)", "SUBSTR with the negative length -1");
-    let (kind, message) = bind_error("SUBSTRING('abc', 0)");
-    assert_eq!(kind, ErrorKind::NotSupported);
-    assert!(message.starts_with("a constant expression that fails"));
+    // Positions of 0 and below, and negative lengths, as
+    // compat/cases/string_substring_quirks shows.
+    check("SUBSTRING(a, i)", STRING, ["ello World", " ", "null", ""]);
+    check("SUBSTR(a, 1, i)", STRING, ["He", "null", "null", ""]);
+    check(
+        "SUBSTRING('abc', 0)",
+        SqlType::Varchar(3),
+        ["abc", "abc", "abc", "abc"],
+    );
     rejected(
         ErrorKind::Invalid,
         &[
@@ -398,11 +416,10 @@ fn position_locate_and_instr() {
     check("LOCATE('b', u, t)", SqlType::Int, ["3", "0", "null", "0"]);
     check("INSTR(a, 'l')", SqlType::Int, ["3", "0", "null", "0"]);
     check("INSTR(u, 'b')", SqlType::Int, ["3", "0", "null", "0"]);
-    fails_at_run_time("LOCATE('o', a, i)", "LOCATE from position -1");
-    fails_at_run_time(
-        "LOCATE(a, u, t)",
-        "LOCATE of an empty string from position 3",
-    );
+    // compat/cases/string_locate_quirks: from 0 or below, and an empty
+    // string from past 1.
+    check("LOCATE('M', a, i)", SqlType::Int, ["0", "2", "null", "0"]);
+    check("LOCATE(a, u, t)", SqlType::Int, ["0", "0", "null", "1"]);
     rejected(
         ErrorKind::Invalid,
         &[
@@ -477,20 +494,6 @@ fn trim_removes_a_set_of_characters() {
         STRING,
         ["b", "\u{e9}", "null", ""],
     );
-    let not_literal = "with characters that are not a string literal: what Flink trims then is not \
-                       checked yet";
-    let space = "with characters that start with a space: Flink may trim only spaces then, \
-                 which is not checked yet";
-    rejected(
-        ErrorKind::NotSupported,
-        &[
-            ("TRIM(BOTH a FROM c)", &format!("TRIM {not_literal}")),
-            ("TRIM(BOTH 1 FROM a)", &format!("TRIM {not_literal}")),
-            ("TRIM(LEADING ' x' FROM a)", &format!("TRIM {space}")),
-            ("LTRIM(a, a)", &format!("LTRIM {not_literal}")),
-            ("BTRIM(a, '  ')", &format!("BTRIM {space}")),
-        ],
-    );
     rejected(
         ErrorKind::Invalid,
         &[
@@ -505,6 +508,66 @@ fn trim_removes_a_set_of_characters() {
             ),
             ("BTRIM()", "BTRIM takes 1 or 2 arguments, not 0"),
         ],
+    );
+}
+
+#[test]
+fn trim_takes_the_characters_as_flink_holds_them() {
+    // compat/cases/string_trim_quirks: a literal is a set of characters,
+    // also when it starts with a space; a CONCAT result that starts with a
+    // space trims only spaces.
+    check(
+        "TRIM(LEADING ' x' FROM CONCAT('x ', a))",
+        STRING,
+        ["Hello World", "MiXeD a1B ", "null", ""],
+    );
+    check(
+        "LTRIM(CONCAT(' ', a), CONCAT(' ', a))",
+        STRING,
+        ["Hello World", "MiXeD a1B ", "null", ""],
+    );
+    check(
+        "RTRIM(a, CONCAT(a, 'x'))",
+        STRING,
+        ["", " MiXeD a1B", "null", ""],
+    );
+    check(
+        "TRIM(TRAILING CONCAT(' ', c) FROM c)",
+        SqlType::Varchar(5),
+        ["ab", "1", "null", ""],
+    );
+    fails_at_run_time(
+        "LTRIM(c, CONCAT(a))",
+        "LTRIM with characters that are an empty CONCAT result",
+    );
+    let not_literal = "with characters that are not a string literal or a CONCAT of a column: \
+                       what Flink trims then is not checked yet";
+    rejected(
+        ErrorKind::NotSupported,
+        &[
+            ("TRIM(BOTH a FROM c)", &format!("TRIM {not_literal}")),
+            ("TRIM(BOTH 1 FROM a)", &format!("TRIM {not_literal}")),
+            (
+                "TRIM(BOTH CONCAT(' ', 'x') FROM a)",
+                &format!("TRIM {not_literal}"),
+            ),
+            ("LTRIM(a, UPPER(a))", &format!("LTRIM {not_literal}")),
+            (
+                "BTRIM(a, '  ')",
+                "BTRIM with characters that start with a space: Flink may trim only spaces \
+                 then, which is not checked yet",
+            ),
+            (
+                "BTRIM(a, CONCAT(' ', a))",
+                "BTRIM with characters that are not a string literal: what Flink trims then is \
+                 not checked yet",
+            ),
+        ],
+    );
+    check(
+        "BTRIM(a, ' ')",
+        STRING,
+        ["Hello World", "MiXeD a1B", "null", ""],
     );
 }
 
@@ -530,21 +593,40 @@ fn overlay_counts_utf16_units() {
         SqlType::Varchar(6),
         ["aXb", "aXb", "aXb", "aXb"],
     );
+    // compat/cases/string_overlay_quirks: half an emoji is `?`, a start
+    // outside the string changes nothing, and a length of 0 or below drops
+    // the rest.
+    check(
+        "OVERLAY(CAST('a\u{1f600}b' AS VARCHAR(5)) PLACING 'X' FROM 3)",
+        SqlType::Varchar(6),
+        ["a?Xb", "a?Xb", "a?Xb", "a?Xb"],
+    );
     let (kind, message) =
-        bind_error("OVERLAY(CAST('a\u{1f600}b' AS VARCHAR(5)) PLACING 'X' FROM 3)");
+        bind_error("OVERLAY(CAST('a\u{1f600}b' AS VARCHAR(5)) PLACING 'X' FROM 2 FOR 1)");
     assert_eq!(kind, ErrorKind::NotSupported);
     assert!(message.contains("OVERLAY cuts a character"), "{message}");
-    fails_at_run_time(
+    check(
         "OVERLAY(a PLACING 'X' FROM 2)",
-        "OVERLAY from position 2, outside the string",
+        STRING,
+        ["HXllo World", " XiXeD a1B ", "null", ""],
     );
-    fails_at_run_time(
+    check(
+        "OVERLAY(c PLACING 'X' FROM i)",
+        SqlType::Varchar(6),
+        ["aX   ", "1    ", "null", "     "],
+    );
+    check(
         "OVERLAY(c PLACING 'X' FROM 1 FOR i)",
-        "OVERLAY of length -1",
+        SqlType::Varchar(6),
+        ["X   ", "X", "null", "X"],
     );
     fails_at_run_time(
         "OVERLAY(c PLACING 'X' FROM 1 FOR l)",
-        "OVERLAY from position 1 of length 9223372036854775807",
+        "OVERLAY of length 9223372036854775807: Flink casts it to a Java int",
+    );
+    fails_at_run_time(
+        "OVERLAY(c PLACING 'X' FROM 2 FOR 2147483647)",
+        "OVERLAY from position 2 of length 2147483647",
     );
     rejected(
         ErrorKind::Invalid,

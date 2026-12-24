@@ -32,15 +32,11 @@ use racewater_sql::{Error, ErrorKind, parse};
 /// Cases that use what racewater does not follow yet, until their
 /// recording shows what Flink does: racewater rejects them while planning
 /// or, for a value it does not support yet, while computing.
-const NOT_SUPPORTED_YET: [&str; 8] = [
+const NOT_SUPPORTED_YET: [&str; 4] = [
     "project_in_list_casts_more",
     "project_typeof",
-    "string_case_unicode",
-    "string_locate_quirks",
-    "string_lower_sigma",
-    "string_overlay_quirks",
-    "string_substring_quirks",
-    "string_trim_quirks",
+    "string_overlay_more",
+    "string_trim_more",
 ];
 
 /// Rows of named, typed columns.

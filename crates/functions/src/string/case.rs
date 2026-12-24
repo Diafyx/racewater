@@ -24,19 +24,18 @@
 //! handles:
 //!
 //! - `LOWER` of a Greek capital sigma (`Σ`) depends on the characters
-//!   around it (final sigma); racewater does not support it.
+//!   around it (final sigma); racewater follows the rule where the
+//!   neighbours settle it, see [`lower_sigma`].
 //! - The Turkish, Azerbaijani and Lithuanian locales change the mapping of
 //!   some letters; [`CaseTable::parse`] rejects a file recorded with them.
 //!
-//! ASCII strings always work. Until `java17.txt` is recorded (the committed
-//! file is a placeholder with comments only), any other string is not
-//! supported.
+//! ASCII strings always work. If `java17.txt` had no `# locale:` line (not
+//! recorded), any other string would not be supported.
 //!
-//! To record it, or after a change of the Flink image or of
-//! `CaseMappingResults.java`, which makes the `java-strings` job fail,
-//! commit the `java17.txt` of that job's `java-strings` artifact here. Once
-//! it is recorded, the compat case `string_case_unicode` runs, and leaves
-//! `NOT_SUPPORTED_YET` in `tests/compat.rs`.
+//! After a change of the Flink image or of `CaseMappingResults.java`, which
+//! makes the `java-strings` job fail, commit the `java17.txt` of that job's
+//! `java-strings` artifact here. The compat case `string_case_unicode`
+//! checks the table against Flink's own results.
 
 use std::sync::OnceLock;
 
@@ -187,7 +186,8 @@ pub(super) fn recorded() -> Result<Option<&'static CaseTable>, &'static str> {
 ///
 /// [`NotSupported`](crate::EvalErrorKind::NotSupported) for a string with a
 /// character outside ASCII while `java17.txt` is not recorded, and for
-/// `LOWER` of a string with `Σ`.
+/// `LOWER` of a `Σ` whose neighbours do not settle its case (see
+/// [`lower_sigma`]).
 pub(super) fn convert(s: &str, case: Case) -> Result<String, EvalError> {
     convert_with(recorded(), s, case)
 }
@@ -216,18 +216,77 @@ pub(super) fn convert_with(
             )));
         }
     };
-    if case == Case::Lower && s.contains(CAPITAL_SIGMA) {
-        return Err(EvalError::not_supported(
-            "LOWER of a string with a capital sigma: Java's result depends on the characters \
-             around it, which is not checked yet",
-        ));
-    }
+    let chars: Vec<char> = s.chars().collect();
     let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
+    for (i, &c) in chars.iter().enumerate() {
+        if case == Case::Lower && c == CAPITAL_SIGMA {
+            let before = i.checked_sub(1).map(|j| chars[j]);
+            out.push(lower_sigma(before, chars.get(i + 1).copied())?);
+            continue;
+        }
         match table.map(case, c) {
             Some(mapped) => out.push_str(mapped),
             None => out.push(c),
         }
     }
     Ok(out)
+}
+
+/// What racewater knows of a character for the final sigma rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Neighbour {
+    /// A cased letter in every Unicode version: an ASCII or a Greek letter.
+    Cased,
+    /// Neither cased nor case-ignorable in every Unicode version: an ASCII
+    /// digit or a space.
+    Neither,
+    /// Any other character, which Java's tables of Unicode 13 may take
+    /// for cased or case-ignorable.
+    Unknown,
+}
+
+/// What `c` is for the final sigma rule.
+fn neighbour(c: char) -> Neighbour {
+    match c {
+        'A'..='Z'
+        | 'a'..='z'
+        | '\u{386}'
+        | '\u{388}'..='\u{38a}'
+        | '\u{38c}'
+        | '\u{38e}'..='\u{3a1}'
+        | '\u{3a3}'..='\u{3ce}' => Neighbour::Cased,
+        '0'..='9' | ' ' => Neighbour::Neither,
+        _ => Neighbour::Unknown,
+    }
+}
+
+/// Java's lower case of a capital sigma between `before` and `after`.
+///
+/// Java follows Unicode's final sigma rule: the sigma becomes `ς` when a
+/// cased letter comes before it (case-ignorable characters between them
+/// are skipped) and no cased letter comes after it (again skipping
+/// case-ignorable ones); else it becomes `σ`.
+/// `compat/cases/string_lower_sigma` shows `ΟΔΟΣ1` to `οδος1` and
+/// `ΟΔΟΣ Α1` to `οδος α1` (final), and `ΣΑ1` to `σα1` and `Σ1` to `σ1`.
+///
+/// racewater decides only where the neighbours settle it without Java's
+/// tables: the start or end of the string, ASCII and Greek letters, ASCII
+/// digits and the space.
+///
+/// # Errors
+///
+/// [`NotSupported`](crate::EvalErrorKind::NotSupported) for any other
+/// neighbour that the rule needs.
+fn lower_sigma(before: Option<char>, after: Option<char>) -> Result<char, EvalError> {
+    const SMALL: char = '\u{3c3}';
+    const FINAL: char = '\u{3c2}';
+    match (before.map(neighbour), after.map(neighbour)) {
+        // No cased letter before, or one right after: not final.
+        (None | Some(Neighbour::Neither), _) | (_, Some(Neighbour::Cased)) => Ok(SMALL),
+        (Some(Neighbour::Cased), None | Some(Neighbour::Neither)) => Ok(FINAL),
+        _ => Err(EvalError::not_supported(
+            "LOWER of a capital sigma next to a character other than an ASCII or Greek letter, \
+             an ASCII digit or a space: whether Java makes it a final sigma is not checked yet",
+        )),
+    }
 }

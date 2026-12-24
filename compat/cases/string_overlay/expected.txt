@@ -1,0 +1,6 @@
+# Recorded from Apache Flink by compat/flink/record.sh. Do not edit.
+# flink: 2.3.1
+# image: flink:2.3.1@sha256:e8682efa4e1a27bc5ede22867656d7837c364b08d52fc89962ce92892c7b181a
++I[1, aXYef1, abXYef1, abcXYZ, aX, 1ab  , 1bcdef1, aXb1, a😀X1, null]
++I[2, aXYef2, abXYef2, abcXYZ, aX, 2ab  , a2cdef2, aXb2, a😀X2, null]
++I[3, aXYef3, abXYef3, abcXYZ, aX, 3ab  , ab3def3, aXb3, a😀X3, null]
