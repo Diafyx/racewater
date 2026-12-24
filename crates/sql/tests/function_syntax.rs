@@ -385,8 +385,25 @@ fn plain_calls() {
             "{sql}"
         );
     };
+    call("CEIL(d)", "CEIL", vec![col("d", 6)]);
     call("ceil(d)", "ceil", vec![col("d", 6)]);
     call("FLOOR(d)", "FLOOR", vec![col("d", 7)]);
+    call("floor(d)", "floor", vec![col("d", 7)]);
+    // Nested: the inner call spans its own text only.
+    call(
+        "CEIL(FLOOR(d) + 1)",
+        "CEIL",
+        vec![Expr::Binary {
+            left: Box::new(Expr::Function {
+                name: ident("FLOOR", 6),
+                args: vec![col("d", 12)],
+                span: at(6, 14),
+            }),
+            op: BinaryOp::Plus,
+            right: boxed_num("1", 17),
+            span: at(6, 18),
+        }],
+    );
     call("CEILING(d)", "CEILING", vec![col("d", 9)]);
     call(
         "SUBSTR(s, 2, 3)",
@@ -459,6 +476,9 @@ fn forms_flink_does_not_take() {
             11,
         ),
         ("CEIL(d TO DAY)", "CEIL or FLOOR with a unit or a scale", 1),
+        ("FLOOR(d TO DAY)", "CEIL or FLOOR with a unit or a scale", 1),
+        ("CEIL(d, 2)", "CEIL or FLOOR with a unit or a scale", 1),
+        ("floor(d, 2)", "CEIL or FLOOR with a unit or a scale", 1),
     ] {
         let (found, start) = error(sql);
         assert_eq!(found, message, "{sql}");
@@ -510,6 +530,8 @@ fn every_form_spans_its_whole_text() {
         "SUBSTRING(s FROM 1 FOR 2)",
         "OVERLAY(s PLACING 'x' FROM 1)",
         "FLOOR(d)",
+        "ceil(d)",
+        "CEIL(FLOOR(d) + 1)",
         "a || b",
         "TRY_CAST(a AS DOUBLE)",
     ] {
