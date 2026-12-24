@@ -9,6 +9,7 @@ use racewater_sql::ast::{self, BinaryOp, Expr, Literal, UnaryOp};
 use racewater_sql::types::{MAX_DECIMAL_PRECISION, SqlType};
 use racewater_sql::{Error, Span};
 
+use crate::conditional::{self, Conditional};
 use crate::rules::{self, ArithmeticOp, ComparisonOp};
 
 /// A value of a literal.
@@ -86,6 +87,9 @@ pub enum ExprKind {
     /// rewrites it to `CASE x WHEN y THEN NULL ELSE x END`, of the type of
     /// `x`.
     NullIf(Box<TypedExpr>, Box<TypedExpr>),
+    /// A conditional function or comparison form, such as `CASE` or
+    /// `COALESCE`.
+    Conditional(Conditional),
 }
 
 impl TypedExpr {
@@ -130,6 +134,7 @@ impl TypedExpr {
             | ExprKind::And(left, right)
             | ExprKind::Or(left, right)
             | ExprKind::NullIf(left, right) => vec![left, right],
+            ExprKind::Conditional(conditional) => conditional.operands(),
         }
     }
 }
@@ -217,8 +222,8 @@ impl ColumnLookup for Columns {
 ///
 /// A column that does not exist, operands that Flink rejects, and every
 /// part whose Flink behaviour racewater does not follow yet, such as a
-/// function call other than `NULLIF`, the special syntax of the other
-/// built-in functions (`CASE`, `LIKE`, `IN`, `TRIM`, `||` and the like),
+/// call of a function racewater does not have, the special syntax of the
+/// other built-in functions (`LIKE`, `TRIM`, `||` and the like),
 /// `NULL` outside `CAST(NULL AS type)`, or a constant
 /// expression that fails when computed (Flink computes those while
 /// planning).
@@ -268,6 +273,8 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
         Expr::Function { name, args, span } => {
             if !name.quoted && name.value.eq_ignore_ascii_case("NULLIF") {
                 nullif(args, *span, columns)?
+            } else if let Some(typed) = conditional::function(name, args, *span, columns)? {
+                typed
             } else {
                 return Err(Error::not_supported(
                     *span,
@@ -275,16 +282,16 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
                 ));
             }
         }
+        form @ (Expr::TryCast { .. }
+        | Expr::Case { .. }
+        | Expr::InList { .. }
+        | Expr::Between { .. }
+        | Expr::IsDistinctFrom { .. }
+        | Expr::IsTruth { .. }) => conditional::bind_form(form, columns)?,
         // Each form below is not supported until its function family
         // lands; each family replaces its own arm.
-        Expr::TryCast { span, .. } => return not_yet(*span, "TRY_CAST"),
-        Expr::Case { span, .. } => return not_yet(*span, "CASE"),
         Expr::Like { span, .. } => return not_yet(*span, "LIKE"),
         Expr::SimilarTo { span, .. } => return not_yet(*span, "SIMILAR TO"),
-        Expr::InList { span, .. } => return not_yet(*span, "IN"),
-        Expr::Between { span, .. } => return not_yet(*span, "BETWEEN"),
-        Expr::IsDistinctFrom { span, .. } => return not_yet(*span, "IS DISTINCT FROM"),
-        Expr::IsTruth { span, .. } => return not_yet(*span, "IS TRUE, IS FALSE and IS UNKNOWN"),
         Expr::Trim { span, .. } => return not_yet(*span, "TRIM"),
         Expr::Position { span, .. } => return not_yet(*span, "POSITION"),
         Expr::Substring { span, .. } => return not_yet(*span, "SUBSTRING"),
