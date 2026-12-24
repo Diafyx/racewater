@@ -34,12 +34,14 @@ const NOT_SUPPORTED_YET: [&str; 1] = ["compare_char_varchar"];
 /// Rows of named, typed columns.
 struct Rows {
     columns: Vec<(String, SqlType)>,
+    /// Whether each column comes straight from a column of the source.
+    source: Vec<bool>,
     arrays: Vec<ArrayRef>,
 }
 
 impl Rows {
     fn lookup(&self) -> Columns {
-        Columns::new(self.columns.clone())
+        Columns::new(self.columns.clone()).with_source_columns(self.source.clone())
     }
 
     fn batch(&self) -> RecordBatch {
@@ -129,6 +131,7 @@ fn datagen(table: &Table) -> Rows {
             .iter()
             .map(|c| (c.name.clone(), c.data_type))
             .collect(),
+        source: vec![true; table.columns.len()],
         arrays,
     }
 }
@@ -139,6 +142,7 @@ fn subquery(select: &Select, catalog: &Catalog) -> Result<Rows, Error> {
     let input = from(&select.from, catalog)?;
     let mut rows = Rows {
         columns: Vec::new(),
+        source: Vec::new(),
         arrays: Vec::new(),
     };
     for item in &select.items {
@@ -152,7 +156,9 @@ fn subquery(select: &Select, catalog: &Catalog) -> Result<Rows, Error> {
         };
         let typed = bind(expr, &input.lookup())?;
         let array = evaluate(&typed, &input.batch()).unwrap();
+        let source = matches!(typed.kind, ExprKind::Column(i) if input.source[i]);
         rows.columns.push((name, typed.data_type));
+        rows.source.push(source);
         rows.arrays.push(array);
     }
     Ok(rows)
@@ -195,7 +201,13 @@ fn run(sql: &str) -> Result<Vec<String>, Error> {
                 .collect()
         }
     };
-    let mut fields: Vec<Vec<String>> = vec![Vec::new(); input.len()];
+    // As in Flink, the select list is computed only for the rows that pass
+    // WHERE: an error in a row that WHERE drops does not fail the job.
+    let rows: Vec<RecordBatch> = (0..input.len())
+        .filter(|&row| keep[row])
+        .map(|row| batch.slice(row, 1))
+        .collect();
+    let mut fields: Vec<Vec<String>> = vec![Vec::new(); rows.len()];
     assert_eq!(select.items.len(), sink.columns.len());
     for (item, column) in select.items.iter().zip(&sink.columns) {
         let SelectItem::Expr { expr, .. } = item else {
@@ -209,23 +221,21 @@ fn run(sql: &str) -> Result<Vec<String>, Error> {
             kind: ExprKind::Cast(Box::new(typed)),
             data_type: SqlType::Varchar(MAX_LENGTH),
         };
-        let array = evaluate(&text, &batch).unwrap();
-        let array = array.as_string::<i32>();
-        for (row, field) in fields.iter_mut().enumerate() {
-            field.push(if array.is_null(row) {
+        for (row, field) in rows.iter().zip(&mut fields) {
+            let array = evaluate(&text, row).unwrap();
+            let array = array.as_string::<i32>();
+            field.push(if array.is_null(0) {
                 "null".to_owned()
             } else if boolean {
-                array.value(row).to_lowercase()
+                array.value(0).to_lowercase()
             } else {
-                array.value(row).to_owned()
+                array.value(0).to_owned()
             });
         }
     }
     Ok(fields
         .into_iter()
-        .zip(keep)
-        .filter(|(_, keep)| *keep)
-        .map(|(row, _)| format!("+I[{}]", row.join(", ")))
+        .map(|row| format!("+I[{}]", row.join(", ")))
         .collect())
 }
 

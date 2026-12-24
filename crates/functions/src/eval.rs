@@ -151,6 +151,13 @@ fn compute(expr: &TypedExpr, columns: &[ArrayRef], active: &[bool]) -> Result<Va
                 })
                 .collect()
         }
+        ExprKind::Hash { function, args } => {
+            let values = args
+                .iter()
+                .map(|arg| Ok((compute(arg, columns, active)?, arg.data_type)))
+                .collect::<Result<Vec<_>, EvalError>>()?;
+            crate::hash::evaluate(*function, &values, active)
+        }
     }
 }
 
