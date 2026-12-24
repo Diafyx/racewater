@@ -10,6 +10,7 @@ use racewater_sql::types::{MAX_DECIMAL_PRECISION, SqlType};
 use racewater_sql::{Error, Span};
 
 use crate::conditional::{self, Conditional};
+use crate::hash::HashFunction;
 use crate::rules::{self, ArithmeticOp, ComparisonOp};
 
 /// A value of a literal.
@@ -90,6 +91,13 @@ pub enum ExprKind {
     /// A conditional function or comparison form, such as `CASE` or
     /// `COALESCE`.
     Conditional(Conditional),
+    /// A hashing or encoding function, such as `MD5(s)` or `SHA2(s, 256)`.
+    Hash {
+        /// The function.
+        function: HashFunction,
+        /// The operands, in order.
+        args: Vec<TypedExpr>,
+    },
 }
 
 impl TypedExpr {
@@ -135,6 +143,7 @@ impl TypedExpr {
             | ExprKind::Or(left, right)
             | ExprKind::NullIf(left, right) => vec![left, right],
             ExprKind::Conditional(conditional) => conditional.operands(),
+            ExprKind::Hash { args, .. } => args.iter().collect(),
         }
     }
 }
@@ -274,6 +283,8 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
             if !name.quoted && name.value.eq_ignore_ascii_case("NULLIF") {
                 nullif(args, *span, columns)?
             } else if let Some(typed) = conditional::function(name, args, *span, columns)? {
+                typed
+            } else if let Some(typed) = crate::hash::bind(name, args, *span, columns)? {
                 typed
             } else {
                 return Err(Error::not_supported(

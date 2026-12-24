@@ -24,10 +24,11 @@
 //! Supported: column references; literals; `+ - * / %` and unary `-`;
 //! `= <> < <= > >=`; `AND`, `OR`, `NOT`; `IS [NOT] NULL`; `NULLIF`; `CAST`
 //! and `TRY_CAST` between BOOLEAN, TINYINT, SMALLINT, INT, BIGINT, FLOAT,
-//! DOUBLE, DECIMAL, CHAR and VARCHAR; and the conditional functions and
+//! DOUBLE, DECIMAL, CHAR and VARCHAR; the conditional functions and
 //! comparison forms of [`Conditional`]: `CASE`, `IF`, `COALESCE`, `IFNULL`,
 //! `GREATEST`, `LEAST`, `[NOT] IN`, `[NOT] BETWEEN [SYMMETRIC]`,
-//! `IS [NOT] DISTINCT FROM` and `IS [NOT] TRUE`/`FALSE`/`UNKNOWN`.
+//! `IS [NOT] DISTINCT FROM` and `IS [NOT] TRUE`/`FALSE`/`UNKNOWN`; and the
+//! hashing and encoding functions of [`HashFunction`].
 //!
 //! The parser also reads the special syntax of Flink's other built-in
 //! functions (`LIKE`, `SIMILAR TO`, `TRIM`, `POSITION`, `SUBSTRING`,
@@ -40,6 +41,7 @@ mod display;
 mod error;
 mod eval;
 mod expr;
+mod hash;
 pub mod java;
 pub mod rules;
 
@@ -47,3 +49,4 @@ pub use conditional::Conditional;
 pub use error::{EvalError, EvalErrorKind};
 pub use eval::evaluate;
 pub use expr::{ColumnLookup, Columns, ExprKind, TypedExpr, Value, bind};
+pub use hash::HashFunction;

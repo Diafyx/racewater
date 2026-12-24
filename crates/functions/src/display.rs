@@ -31,6 +31,7 @@ impl fmt::Display for TypedExpr {
             ExprKind::Conditional(conditional) => {
                 crate::conditional::fmt(conditional, self.data_type, f)
             }
+            ExprKind::Hash { function, args } => crate::hash::write_call(f, *function, args),
         }
     }
 }
