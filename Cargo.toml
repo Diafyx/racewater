@@ -18,8 +18,12 @@ categories = ["database-implementations", "command-line-utilities"]
 # second copy of Arrow.
 arrow-array = { version = "60.1", default-features = false }
 arrow-schema = { version = "60.1", default-features = false }
+arrow-select = { version = "60.1", default-features = false }
 # The crates choose their features: the probe needs only `std`.
 sqlparser = { version = "0.64.0", default-features = false }
+# The runtime runs its operators as tasks on tokio; the crates choose the
+# features they need.
+tokio = { version = "1.55", default-features = false }
 # A workspace crate that another one uses goes here as
 # `name = { version = "<workspace version>", path = "crates/<dir>" }`.
 # Publishing needs the `version`; release-please bumps it.

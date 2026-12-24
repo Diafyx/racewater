@@ -1,0 +1,25 @@
+[package]
+name = "racewater-runtime"
+description = "Runtime of racewater: runs a physical plan as operators on tokio, over Arrow record batches"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+arrow-array.workspace = true
+arrow-schema.workspace = true
+arrow-select.workspace = true
+racewater-functions.workspace = true
+racewater-plan.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+racewater-sql.workspace = true
+
+[lints]
+workspace = true
