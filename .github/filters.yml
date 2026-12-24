@@ -33,6 +33,10 @@ flink:
   - 'compat/syntax/**'
   - 'compat/cases/**'
   - 'compat/flink/**'
+strings:
+  # What Java's case mapping gives, which the java-strings job checks.
+  # CaseMappingResults.java is in compat/flink/, which the flink group holds.
+  - 'crates/functions/src/string/java17.txt'
 docs:
   - '**/*.md'
   - 'docs/**'

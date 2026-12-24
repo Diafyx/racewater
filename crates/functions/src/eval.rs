@@ -151,6 +151,13 @@ fn compute(expr: &TypedExpr, columns: &[ArrayRef], active: &[bool]) -> Result<Va
                 })
                 .collect()
         }
+        ExprKind::String { function, args } => {
+            let values = args
+                .iter()
+                .map(|arg| compute(arg, columns, active))
+                .collect::<Result<Vec<_>, EvalError>>()?;
+            crate::string::evaluate(*function, args, &values, active)
+        }
     }
 }
 

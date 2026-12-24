@@ -8,6 +8,10 @@ folder holds the Flink setup that CI uses.
   task slot. Every Flink check in CI uses this image. Changing it means
   recording every expected file again.
 - `ParseSamples.java` parses SQL files with Flink's own SQL parser.
+- `CaseMappingResults.java` prints what Java's `String.toUpperCase()` and
+  `toLowerCase()` give for every Unicode code point, which Flink's `UPPER`
+  and `LOWER` use outside ASCII. The `java-strings` CI job runs it with the
+  Java of the pinned image. See `crates/functions/src/string/case.rs`.
 - `record.sh` runs the cases in `compat/cases/` on the cluster and writes
   their expected results, and `init.sql` holds the SQL client settings it
   uses. See `compat/cases/README.md`.

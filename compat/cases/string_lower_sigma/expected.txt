@@ -1,0 +1,6 @@
+# Recorded from Apache Flink by compat/flink/record.sh. Do not edit.
+# flink: 2.3.1
+# image: flink:2.3.1@sha256:e8682efa4e1a27bc5ede22867656d7837c364b08d52fc89962ce92892c7b181a
++I[1, οδος1, οδος α1, σα1, σ1]
++I[2, οδος2, οδος α2, σα2, σ2]
++I[3, οδος3, οδος α3, σα3, σ3]

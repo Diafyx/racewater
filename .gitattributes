@@ -10,3 +10,6 @@ Cargo.lock linguist-generated=true -diff
 # visible in diffs, so the release pull request can be reviewed, but it is
 # left out of the size count and the Markdown checks.
 CHANGELOG.md linguist-generated=true
+# What Java's case mapping gives for UPPER and LOWER, made by CI
+# (crates/functions/src/string/case.rs).
+crates/functions/src/string/java17.txt linguist-generated=true
