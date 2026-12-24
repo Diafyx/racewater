@@ -27,6 +27,10 @@ base64 = "0.23.1"
 md-5 = "0.11.0"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
+# Java's StrictMath follows fdlibm, and so does this port of FreeBSD's math
+# library: the floating point math functions use it, so their results do
+# not depend on the platform's math library. Arrow already brings it in.
+libm = "0.2.16"
 # The runtime runs its operators as tasks on tokio; the crates choose the
 # features they need.
 tokio = { version = "1.55", default-features = false }

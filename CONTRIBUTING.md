@@ -111,6 +111,10 @@ versions if a local result differs from CI.
   point, made by the `java-strings` CI job and never written by hand.
   racewater's `UPPER` and `LOWER` take their results from it. See
   `crates/functions/src/string/case.rs`.
+- `compat/math/` holds what Java's Math gives for Flink's floating point
+  math functions, made by the `java-math` CI job and never written by hand.
+  A math function is supported only if racewater's results match it bit for
+  bit. See `compat/math/README.md`.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.

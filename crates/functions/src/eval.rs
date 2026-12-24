@@ -165,6 +165,12 @@ pub(crate) fn compute(
         ExprKind::Hash { function, args } => {
             crate::hash::evaluate(*function, &typed_values(args, columns, active)?, active)
         }
+        ExprKind::Math { function, args } => crate::math::evaluate(
+            *function,
+            &typed_values(args, columns, active)?,
+            data_type,
+            active,
+        ),
         ExprKind::String { function, args } => {
             crate::string::evaluate(*function, args, &values(args, columns, active)?, active)
         }

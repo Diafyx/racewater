@@ -50,6 +50,11 @@ strings:
   # CaseMappingResults.java is in compat/flink/, which the flink group holds.
   - 'crates/functions/src/string/java17.txt'
 
+math:
+  # What Java's Math gives, which the java-math job checks. MathResults.java
+  # is in compat/flink/, which the flink group holds.
+  - 'compat/math/**'
+
 docs:
   - '**/*.md'
   - 'docs/**'

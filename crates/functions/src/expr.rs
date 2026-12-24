@@ -11,6 +11,7 @@ use racewater_sql::{Error, Span};
 
 use crate::conditional::{self, Conditional};
 use crate::hash::HashFunction;
+use crate::math::MathFunction;
 use crate::rules::{self, ArithmeticOp, ComparisonOp};
 use crate::string::StringFunction;
 
@@ -99,6 +100,13 @@ pub enum ExprKind {
         /// The operands, in order.
         args: Vec<TypedExpr>,
     },
+    /// A math function, such as `ABS(x)` or `ROUND(x, 2)`.
+    Math {
+        /// The function.
+        function: MathFunction,
+        /// The operands, in order.
+        args: Vec<TypedExpr>,
+    },
     /// A string function, such as `UPPER(s)` or `a || b`.
     String {
         /// The function.
@@ -151,7 +159,9 @@ impl TypedExpr {
             | ExprKind::Or(left, right)
             | ExprKind::NullIf(left, right) => vec![left, right],
             ExprKind::Conditional(conditional) => conditional.operands(),
-            ExprKind::Hash { args, .. } | ExprKind::String { args, .. } => args.iter().collect(),
+            ExprKind::Hash { args, .. }
+            | ExprKind::Math { args, .. }
+            | ExprKind::String { args, .. } => args.iter().collect(),
         }
     }
 }
@@ -322,6 +332,8 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
             } else if let Some(typed) = conditional::function(name, args, *span, columns)? {
                 typed
             } else if let Some(typed) = crate::hash::bind(name, args, *span, columns)? {
+                typed
+            } else if let Some(typed) = crate::math::bind(name, args, *span, columns)? {
                 typed
             } else if let Some(typed) = crate::string::bind_function(name, args, *span, columns)? {
                 typed

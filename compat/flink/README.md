@@ -16,6 +16,8 @@ folder holds the Flink setup that CI uses.
   `toLowerCase()` give for every Unicode code point, which Flink's `UPPER`
   and `LOWER` use outside ASCII. The `java-strings` CI job runs it with the
   Java of the pinned image. See `crates/functions/src/string/case.rs`.
+- `MathResults.java` prints what Java's Math gives for Flink's floating
+  point math functions. See `compat/math/README.md`.
 - `record.sh` runs the cases in `compat/cases/` on the cluster and writes
   their expected results, and `init.sql` holds the SQL client settings it
   uses. See `compat/cases/README.md`.
