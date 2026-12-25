@@ -1,0 +1,9 @@
+# Recorded from Apache Flink by compat/flink/record.sh. Do not edit.
+# flink: 2.3.1
+# image: flink:2.3.1@sha256:e8682efa4e1a27bc5ede22867656d7837c364b08d52fc89962ce92892c7b181a
++I[-2, false, false, false]
++I[-1, false, false, false]
++I[0, false, false, false]
++I[1, true, true, true]
++I[2, false, false, false]
++I[3, true, false, false]

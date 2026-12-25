@@ -31,7 +31,7 @@ use racewater_sql::{Error, ErrorKind, parse};
 /// recording shows what Flink does.
 const NOT_SUPPORTED_YET: [&str; 3] = [
     "compare_char_varchar",
-    "filter_in_list_casts",
+    "project_in_list_casts_more",
     "project_typeof",
 ];
 

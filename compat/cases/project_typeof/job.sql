@@ -3,6 +3,7 @@
 -- records Flink's text, and the types Flink gives where racewater does not
 -- follow yet: FLOAT with DOUBLE in CASE, IF and +, DECIMAL with FLOAT in
 -- COALESCE and GREATEST, and IFNULL of a nullable INT and a DECIMAL.
+-- TRY_CAST is a reserved word in Flink, so no column is named after it.
 CREATE TABLE source (
   i INT,
   n INT NOT NULL
@@ -35,7 +36,7 @@ CREATE TABLE sink (
   greatest_decimal_float STRING,
   ifnull_nullable STRING,
   coalesce_nullable_not_null STRING,
-  try_cast STRING,
+  try_cast_bigint STRING,
   in_list STRING
 ) WITH (
   'connector' = 'print'

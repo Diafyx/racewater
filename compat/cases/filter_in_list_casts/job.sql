@@ -1,7 +1,6 @@
 -- IN casts each value of the list to the type of the value looked for
 -- (Calcite's convertInToOr), unless both have the same type name: 1.5 to
--- INT, 257 to TINYINT, a DOUBLE to FLOAT. racewater does not follow these
--- casts yet; this case records what Flink does.
+-- INT (1), 257 to TINYINT (1), a DOUBLE to FLOAT, each as CAST does.
 CREATE TABLE source (
   i INT
 ) WITH (
