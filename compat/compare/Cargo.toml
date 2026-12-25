@@ -1,0 +1,12 @@
+[package]
+name = "compare"
+description = "Compares racewater's output with the rows recorded from Apache Flink. Not published."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
