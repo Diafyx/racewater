@@ -55,6 +55,13 @@ fn cases() -> Vec<Case> {
             filtered: false,
         },
         Case {
+            name: "ddl_default_lengths",
+            // n is printed through CAST(n AS VARCHAR), whose text is the
+            // number's digits, as datagen prints a BIGINT.
+            columns: vec![("n", DataType::Int64, 1), ("s", DataType::Utf8, 0)],
+            filtered: false,
+        },
+        Case {
             name: "filter_and_or_not",
             columns: vec![("id", DataType::Int32, 0)],
             filtered: true,
