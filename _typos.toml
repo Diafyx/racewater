@@ -1,2 +1,6 @@
 [files]
 extend-exclude = ["CHANGELOG.md", "Cargo.lock", "LICENSE", "package-lock.json"]
+
+# "BOOLEANs", the plural of the type name, splits into BOOLEA and Ns.
+[default.extend-words]
+BOOLEA = "BOOLEA"

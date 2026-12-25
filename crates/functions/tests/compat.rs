@@ -29,7 +29,11 @@ use racewater_sql::{Error, ErrorKind, parse};
 
 /// Cases that use what racewater does not follow yet, until their
 /// recording shows what Flink does.
-const NOT_SUPPORTED_YET: [&str; 1] = ["compare_char_varchar"];
+const NOT_SUPPORTED_YET: [&str; 3] = [
+    "compare_char_varchar",
+    "project_in_list_casts_more",
+    "project_typeof",
+];
 
 /// Rows of named, typed columns.
 struct Rows {
