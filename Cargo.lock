@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "arrow-schema"
+version = "60.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e7574c4175cc731e0d26a8384bc25d455c5e220250988a772c1af843592444b"
+
+[[package]]
 name = "compare"
 version = "0.0.0"
 
@@ -20,6 +26,7 @@ version = "0.0.0"
 name = "racewater-sql"
 version = "0.0.0"
 dependencies = [
+ "arrow-schema",
  "sqlparser",
 ]
 
