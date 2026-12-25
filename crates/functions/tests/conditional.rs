@@ -294,6 +294,13 @@ fn case_results_take_calcites_least_restrictive_type() {
         SqlType::Double,
         ["2.5", "-0.0", "null", "NaN"],
     );
+    // Calcite keeps the first of FLOAT and DOUBLE: FLOAT then DOUBLE is
+    // FLOAT, as Flink's recorded FLOAT + DOUBLE is.
+    check(
+        "CASE WHEN b THEN f ELSE d END",
+        SqlType::Float,
+        ["1.5", "0.0", "null", "NaN"],
+    );
     check(
         "CASE WHEN b THEN d ELSE t END",
         SqlType::Double,
@@ -379,12 +386,6 @@ fn case_rejects_what_flink_rejects_or_does_not_check() {
          checked yet",
     );
     not_supported("CASE WHEN b THEN b ELSE 1 END", "CASE of BOOLEAN and INT");
-    rejected(
-        "CASE WHEN b THEN f ELSE d END",
-        ErrorKind::NotSupported,
-        "CASE of FLOAT and DOUBLE: Calcite keeps FLOAT here, as it gives FLOAT and DOUBLE \
-         the same precision, which is not checked yet",
-    );
     not_supported(
         "CASE WHEN b THEN 1 / 0 END",
         "a constant expression that fails",
@@ -429,6 +430,12 @@ fn if_takes_the_second_argument_where_the_condition_is_true() {
         SqlType::Int,
         ["7", "-7", "-1", "-1"],
     );
+    check("IF(b, f, d)", SqlType::Float, ["1.5", "0.0", "null", "NaN"]);
+    check(
+        "IF(b, d, f)",
+        SqlType::Double,
+        ["2.5", "-0.0", "null", "NaN"],
+    );
     assert_eq!(text("IF(b, 1, 2)"), "IF($0, 1, 2)");
 }
 
@@ -456,7 +463,6 @@ fn if_rejects_what_flink_rejects_or_does_not_check() {
         "IF takes two numbers, two strings or two BOOLEANs after the condition, not \
          BOOLEAN and INT",
     );
-    not_supported("IF(b, f, d)", "IF of FLOAT and DOUBLE: Calcite keeps FLOAT");
     // A quoted name is not the function.
     rejected("`IF`(b, 1, 2)", ErrorKind::NotSupported, "the function IF");
     rejected("UPPER(v)", ErrorKind::NotSupported, "the function UPPER");
@@ -773,21 +779,31 @@ fn in_is_three_valued() {
 }
 
 #[test]
-fn in_with_values_flink_would_cast_is_not_supported() {
-    rejected(
-        "t IN (0, 127)",
-        ErrorKind::NotSupported,
-        "TINYINT IN a list with a value of INT: Flink first casts the value to TINYINT, \
-         which racewater does not follow yet",
+fn in_casts_values_to_an_integer_or_float_as_cast_does() {
+    let boolean = SqlType::Boolean;
+    check("t IN (0, 127)", boolean, ["TRUE", "FALSE", "null", "TRUE"]);
+    assert_eq!(
+        text("t IN (0, 127)"),
+        "(($1 = CAST(0 AS TINYINT)) OR ($1 = CAST(127 AS TINYINT)))"
     );
-    for sql in [
-        "i IN (2.5)",
-        "i IN (l)",
-        "f IN (d)",
-        "d IN (l)",
-        "d IN (m)",
+    // An exact number becomes an integer as CAST makes it: toward zero, and
+    // cut to the width of the integer.
+    check("i IN (0.5)", boolean, ["FALSE", "FALSE", "null", "TRUE"]);
+    check("i IN (-0.5)", boolean, ["FALSE", "FALSE", "null", "TRUE"]);
+    check("t IN (s + 128)", boolean, ["TRUE", "TRUE", "null", "FALSE"]);
+    // A DOUBLE becomes a FLOAT; -0.0 equals 0.0, NaN equals nothing.
+    check("f IN (d)", boolean, ["FALSE", "TRUE", "null", "FALSE"]);
+}
+
+#[test]
+fn in_with_values_flink_would_cast_otherwise_is_not_supported() {
+    rejected(
         "m IN (1.25, 0)",
-    ] {
+        ErrorKind::NotSupported,
+        "DECIMAL(5, 2) IN a list with a value of INT: Flink first casts the value to \
+         DECIMAL(5, 2), which racewater does not follow yet",
+    );
+    for sql in ["i IN (d)", "f IN (m)", "d IN (l)", "d IN (m)"] {
         not_supported(sql, "");
         assert!(
             bind_error(sql).1.contains("IN a list with a value of"),

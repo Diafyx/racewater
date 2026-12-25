@@ -34,7 +34,7 @@ use racewater_sql::{Error, ErrorKind, parse};
 /// `datagen_char_padding` uses `CHAR_LENGTH` and `CONCAT`.
 const NOT_SUPPORTED_YET: [&str; 3] = [
     "datagen_char_padding",
-    "filter_in_list_casts",
+    "project_in_list_casts_more",
     "project_typeof",
 ];
 

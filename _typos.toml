@@ -8,3 +8,7 @@ extend-exclude = [
   "compat/floats/java17.txt",
   "compat/floats/values.txt",
 ]
+
+# "BOOLEANs", the plural of the type name, splits into BOOLEA and Ns.
+[default.extend-words]
+BOOLEA = "BOOLEA"

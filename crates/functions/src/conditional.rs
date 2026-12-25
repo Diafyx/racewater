@@ -19,9 +19,10 @@
 //! DOUBLE for a DECIMAL and a DOUBLE; FLOAT or DOUBLE for an integer and a
 //! FLOAT or DOUBLE; for strings, `CHAR(n)` when all are `CHAR(n)` of one
 //! length, else `VARCHAR` of the longest length. Where the two ways give a
-//! type that depends on the order of the values (Calcite keeps FLOAT for
-//! FLOAT then DOUBLE, as it gives both a precision of 15; Flink keeps FLOAT
-//! for DECIMAL then FLOAT), racewater does not follow yet. Values of
+//! type that depends on the order of the values: Calcite keeps the first
+//! of FLOAT and DOUBLE, as it gives both a precision of 15, and racewater
+//! does the same; Flink keeps FLOAT for DECIMAL then FLOAT, which racewater
+//! does not follow yet. Values of
 //! different kinds (a number and a string, say) are not supported: Flink
 //! may find a type by a cast there, which is not checked.
 //!
@@ -278,12 +279,13 @@ fn merge_numbers(
             }
             _ => Ok(ty),
         },
-        (true, true) => match merge {
-            Merge::Calcite if result == SqlType::Float => {
-                quirk("Calcite keeps FLOAT here, as it gives FLOAT and DOUBLE the same precision")
-            }
-            _ => Ok(SqlType::Double),
-        },
+        // Calcite gives FLOAT and DOUBLE the same precision, so it keeps
+        // the first: FLOAT then DOUBLE is FLOAT (Flink's recorded
+        // `FLOAT + DOUBLE`, typed by the same rule, is FLOAT).
+        (true, true) => Ok(match merge {
+            Merge::Calcite => result,
+            Merge::Flink => SqlType::Double,
+        }),
     }
 }
 
@@ -483,7 +485,10 @@ fn case(
 /// `x = a OR x = b ...`, under `NOT` for `NOT IN`.
 ///
 /// Calcite casts each value to the type of `x` first, unless it has the
-/// same type name. Only the casts that keep every value are followed.
+/// same type name. Where the cast keeps every value, the value is compared
+/// as it is; the casts of an exact number to an integer and of a DOUBLE to
+/// a FLOAT are made as `CAST` makes them (recorded: `i IN (1.5)` matches 1,
+/// `CAST(i AS TINYINT) IN (257)` matches 1). Other casts are not followed.
 fn in_list(
     value: &Expr,
     list: &[Expr],
@@ -503,21 +508,32 @@ fn in_list(
     // Calcite checks that the values have a common type.
     common_type("IN", &types, Merge::Calcite, span)?;
     let mut any: Option<TypedExpr> = None;
-    for item in &items {
-        let comparison = comparison(ComparisonOp::Eq, &value, item, span)?;
-        if !cast_keeps_values(item.data_type, value.data_type) {
+    for item in items {
+        // The operands must be ones `=` takes before the cast too.
+        let equals = comparison(ComparisonOp::Eq, &value, &item, span)?;
+        let (from, to) = (item.data_type, value.data_type);
+        let equals = if cast_keeps_values(from, to) {
+            equals
+        } else if (is_integer(to) && (is_integer(from) || is_decimal(from)))
+            || (from == SqlType::Double && to == SqlType::Float)
+        {
+            let cast = TypedExpr {
+                kind: ExprKind::Cast(boxed(item)),
+                data_type: to,
+            };
+            comparison(ComparisonOp::Eq, &value, &cast, span)?
+        } else {
             return Err(Error::not_supported(
                 span,
                 format!(
-                    "{} IN a list with a value of {}: Flink first casts the value to {}, \
-                     which racewater does not follow yet",
-                    value.data_type, item.data_type, value.data_type
+                    "{to} IN a list with a value of {from}: Flink first casts the value to \
+                     {to}, which racewater does not follow yet"
                 ),
             ));
-        }
+        };
         any = Some(match any {
-            Some(any) => logic(false, any, comparison),
-            None => comparison,
+            Some(any) => logic(false, any, equals),
+            None => equals,
         });
     }
     // The list is not empty, so `any` is a comparison.
