@@ -67,6 +67,8 @@ versions if a local result differs from CI.
 | `cargo xtask coverage` | The tests with coverage, and the 95% line gate. `--compare <REF>` also requires every changed line to run |
 | `cargo xtask deny` | cargo-deny: licenses, advisories, banned crates and sources |
 | `cargo xtask package` | `cargo package` for each published crate: what crates.io would receive, built from the committed files |
+| `cargo xtask fuzz-check` | rustfmt and clippy on the fuzz target, with the stable toolchain |
+| `cargo xtask fuzz` | The parser's fuzz target for 60 seconds, as the nightly Fuzz workflow runs it. `--time <SECONDS>` fuzzes longer, `--input <FILE>` runs one input. See [Fuzzing](#fuzzing) |
 | `cargo xtask links` | The relative links and anchors in the Markdown files, offline. `--compare <REF>` also requests the external links in the Markdown files changed since `REF` |
 | `cargo xtask msrv` | Prints the minimum supported Rust version |
 | `cargo xtask help` | Lists every command, including the ones CI uses |
@@ -99,9 +101,61 @@ versions if a local result differs from CI.
 - `compat/cases/` holds Flink SQL jobs with the rows that Apache Flink
   produced for them, recorded in CI and never written by hand. See
   `compat/cases/README.md` for the format and how to record a new case.
+- `fuzz/` holds the cargo-fuzz target of the parser. See [Fuzzing](#fuzzing).
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.
+
+## Fuzzing
+
+The parser must never panic, whatever text it reads, and every statement and
+error it returns must point inside that text. `fuzz/fuzz_targets/parse.rs`
+checks this with [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), and
+the Fuzz workflow (`.github/workflows/fuzz.yml`) runs it every night for 10
+minutes.
+
+`fuzz/` is a workspace of its own, with its own `Cargo.lock`, so the
+workspace commands never build libFuzzer. On pull requests that change
+`fuzz/` or `crates/sql/`, the `fuzz-check` CI job runs `cargo xtask fuzz-check`:
+rustfmt and clippy on the fuzz target with the stable toolchain. `cargo xtask
+deny` also checks its dependencies.
+
+To fuzz locally, on Linux or macOS:
+
+```sh
+cargo install --locked cargo-fuzz
+cargo xtask fuzz --time 300
+```
+
+cargo-fuzz needs a nightly toolchain. `cargo xtask fuzz` installs the one
+pinned in `xtask/src/fuzz.rs` with rustup, and CI pins the cargo-fuzz version
+in `.github/workflows/fuzz.yml`. Each run first copies the syntax samples and
+the `job.sql` of every case into `fuzz/corpus/parse/` as seeds. The corpus,
+the build and any crash stay in `fuzz/`, which git ignores.
+
+### Reproducing a crash
+
+When the nightly run finds a crash, a hang or a panic, it fails and uploads
+the input that caused it as the `fuzz-artifacts` artifact of the run. To
+reproduce it:
+
+1. Download the artifact from the run's summary page and unzip it. It holds
+   one file, such as `parse/crash-<hash>`.
+2. Run the target on that file:
+
+   ```sh
+   cargo xtask fuzz --input path/to/crash-<hash>
+   ```
+
+   The path is relative to the repository root, where xtask runs, or
+   absolute. It prints the panic and its backtrace. A local run that crashes writes
+   the input to `fuzz/artifacts/parse/` and prints the same command.
+3. To get a smaller input that still crashes, run
+   `rustup run <nightly> cargo fuzz tmin --fuzz-dir fuzz parse path/to/crash-<hash>`,
+   with the toolchain from `xtask/src/fuzz.rs`.
+4. Open a bug with the input as text, and fix it with a regression test in
+   `crates/sql` that parses that input. The crash file itself is not
+   committed.
 
 ## Issues
 

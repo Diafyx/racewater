@@ -16,16 +16,17 @@ use std::collections::BTreeSet;
 const SHARED: [&str; 2] = ["ci", "build"];
 
 /// Every group in `.github/filters.yml`.
-pub(crate) const GROUPS: [&str; 6] = ["ci", "build", "rust", "flink", "docs", "repo"];
+pub(crate) const GROUPS: [&str; 7] = ["ci", "build", "rust", "flink", "fuzz", "docs", "repo"];
 
 /// The groups that select each job, besides the shared ones. `docs` and
 /// `repo` select no job of their own: `lint` checks them.
-const JOBS: [(&str, &[&str]); 5] = [
+const JOBS: [(&str, &[&str]); 6] = [
     ("test", &["rust"]),
     ("coverage", &["rust"]),
-    ("deny", &["rust"]),
+    ("deny", &["rust", "fuzz"]),
     ("flink-syntax", &["flink"]),
     ("flink-cases", &["flink"]),
+    ("fuzz-check", &["fuzz"]),
 ];
 
 /// Runs on every event.
@@ -172,6 +173,19 @@ mod tests {
     }
 
     #[test]
+    fn fuzz_change_runs_deny_and_the_fuzz_check() {
+        assert_eq!(
+            running(&trigger("pull_request", "fuzz", "")),
+            ["lint", "pr-size", "deny", "fuzz-check"]
+        );
+        // A change to the parser matches both groups.
+        assert_eq!(
+            running(&trigger("pull_request", "rust,fuzz", "")),
+            ["lint", "pr-size", "test", "coverage", "deny", "fuzz-check"]
+        );
+    }
+
+    #[test]
     fn flink_change_also_runs_the_flink_jobs() {
         assert_eq!(
             running(&trigger("pull_request", "rust,flink", "")),
@@ -197,6 +211,7 @@ mod tests {
             "deny",
             "flink-syntax",
             "flink-cases",
+            "fuzz-check",
         ];
         assert_eq!(running(&trigger("pull_request", "ci", "")), all);
         assert_eq!(running(&trigger("pull_request", "build", "")), all);
@@ -215,7 +230,8 @@ mod tests {
                 "coverage",
                 "deny",
                 "flink-syntax",
-                "flink-cases"
+                "flink-cases",
+                "fuzz-check"
             ]
         );
     }
@@ -232,14 +248,18 @@ mod tests {
         assert_eq!(
             render(&select(&push).unwrap(), &[("macos-latest", "stable")]),
             concat!(
-                "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\nflink-syntax=true\nflink-cases=true\n",
+                "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\nflink-syntax=true\nflink-cases=true\nfuzz-check=true\n",
                 r#"test-matrix=[{"os":"macos-latest","toolchain":"stable"}]"#,
                 "\nallowed-skips=pr-size\n",
             )
         );
         let docs = trigger("pull_request", "docs", "");
         let text = render(&select(&docs).unwrap(), &test_legs(&docs));
-        assert!(text.ends_with("allowed-skips=test,coverage,deny,flink-syntax,flink-cases\n"));
+        assert!(
+            text.ends_with(
+                "allowed-skips=test,coverage,deny,flink-syntax,flink-cases,fuzz-check\n"
+            )
+        );
     }
 
     fn oses(trigger: &Trigger) -> Vec<&'static str> {

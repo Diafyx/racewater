@@ -7,6 +7,7 @@
 
 mod coverage;
 mod filters;
+mod fuzz;
 mod hygiene;
 mod json;
 mod pr_size;
@@ -21,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use coverage::LCOV_PATH;
+use fuzz::Fuzz;
 use select::{Trigger, list};
 use step::{CARGO, Step, XTASK, git, github_output};
 
@@ -38,6 +40,11 @@ Commands:
   deny           cargo-deny: licenses, advisories, bans and sources
   package        cargo package for each published crate, built from the
                  committed files: what crates.io would receive
+  fuzz           the parser's cargo-fuzz target, as the nightly Fuzz workflow
+                 runs it (needs rustup; installs a pinned nightly)
+                   --time <SECONDS>  how long to fuzz (default 60)
+                   --input <FILE>    run the target once on FILE, such as a
+                                     crash from CI, instead
   msrv           print the minimum supported Rust version
   help           print this message
 
@@ -51,6 +58,8 @@ Used by the commands above and by CI:
   diff-coverage  --compare <REF>: fail if a changed line never ran in the tests
   ci-select      --event <NAME> [--groups <A,B>] [--labels <A,B>] [--full]:
                  the CI jobs to run
+  fuzz-check     rustfmt and clippy on the fuzz target in fuzz/, with the stable
+                 toolchain
   pr-size        --compare <REF> [--body <FILE>]: the pull request's size label
   pr-hygiene     [--pr <NUMBER>]: check a pull request against the pull request
                  rules (needs `gh`; in CI the number comes from the event)
@@ -93,6 +102,8 @@ enum Task {
     },
     Deny,
     Package,
+    Fuzz(Fuzz),
+    FuzzCheck,
     Msrv,
     CheckFilters,
     Markdown,
@@ -187,6 +198,7 @@ impl Task {
             "test" => none(Self::Test),
             "deny" => none(Self::Deny),
             "package" => none(Self::Package),
+            "fuzz-check" => none(Self::FuzzCheck),
             "msrv" => none(Self::Msrv),
             "check-filters" => none(Self::CheckFilters),
             "markdown" => none(Self::Markdown),
@@ -224,6 +236,24 @@ impl Task {
                     compare: options.require("compare")?,
                     body: options.take("body").map(PathBuf::from),
                 })
+            }
+            "fuzz" => {
+                let mut options = Options::parse(rest, &["time", "input"], &[])?;
+                match (options.take("time"), options.take("input")) {
+                    (Some(_), Some(_)) => {
+                        Err("`--time` and `--input` cannot be used together".to_owned())
+                    }
+                    (None, Some(input)) => Ok(Self::Fuzz(Fuzz::Reproduce { input })),
+                    (time, None) => {
+                        let seconds = match time {
+                            Some(t) => t.parse().ok().filter(|s| *s > 0).ok_or_else(|| {
+                                format!("`--time` must be a number of seconds, got `{t}`")
+                            })?,
+                            None => fuzz::DEFAULT_SECONDS,
+                        };
+                        Ok(Self::Fuzz(Fuzz::Run { seconds }))
+                    }
+                }
             }
             "pr-hygiene" => {
                 let mut options = Options::parse(rest, &["pr"], &[])?;
@@ -268,6 +298,7 @@ fn steps(task: &Task, ctx: Ctx) -> Vec<Step> {
         Task::Coverage { compare } => coverage(ctx, compare.as_deref()),
         Task::Deny => deny(),
         Task::Package => package(),
+        Task::FuzzCheck => fuzz_check(),
         Task::Check => [lint(ctx), test(ctx), coverage(ctx, None), deny()].concat(),
         _ => Vec::new(),
     }
@@ -321,6 +352,39 @@ fn lint(ctx: Ctx) -> Vec<Step> {
             &["--builtin-schema", "vendor.dependabot", DEPENDABOT_CONFIG],
         )
         .install(CHECK_JSONSCHEMA_INSTALL),
+    ]
+}
+
+/// The fuzz targets, a workspace of their own (see `fuzz.rs`).
+const FUZZ_MANIFEST: &str = "fuzz/Cargo.toml";
+
+/// Where `fuzz-check` builds the fuzz targets.
+const FUZZ_CHECK_TARGET_DIR: &str = "target/fuzz";
+
+/// rustfmt and clippy on the fuzz targets, with the stable toolchain, so a
+/// change that breaks them fails on its pull request rather than in the
+/// nightly run. The build goes to target/, which CI caches.
+fn fuzz_check() -> Vec<Step> {
+    vec![
+        Step::new(
+            CARGO,
+            &["fmt", "--all", "--check", "--manifest-path", FUZZ_MANIFEST],
+        ),
+        Step::new(
+            CARGO,
+            &[
+                "clippy",
+                "--manifest-path",
+                FUZZ_MANIFEST,
+                "--target-dir",
+                FUZZ_CHECK_TARGET_DIR,
+                "--all-targets",
+                "--locked",
+                "--",
+                "-D",
+                "warnings",
+            ],
+        ),
     ]
 }
 
@@ -379,10 +443,24 @@ fn coverage(ctx: Ctx, compare: Option<&str>) -> Vec<Step> {
     steps
 }
 
+/// The workspace, then the fuzz targets, which CI builds and runs too.
 fn deny() -> Vec<Step> {
+    let install = "cargo install cargo-deny --locked";
     vec![
-        Step::new(CARGO, &["deny", "--locked", "check"])
-            .install("cargo install cargo-deny --locked"),
+        Step::new(CARGO, &["deny", "--locked", "check"]).install(install),
+        // cargo-deny reads deny.toml from the working directory, the
+        // workspace root, for the fuzz lock file too.
+        Step::new(
+            CARGO,
+            &[
+                "deny",
+                "--manifest-path",
+                FUZZ_MANIFEST,
+                "--locked",
+                "check",
+            ],
+        )
+        .install(install),
     ]
 }
 
@@ -542,12 +620,14 @@ fn main() -> ExitCode {
         Task::CiSelect(trigger) => return finish(ci_select(trigger)),
         Task::PrSize { compare, body } => return finish(pr_size::check(compare, body.as_deref())),
         Task::PrHygiene { pr } => return finish(hygiene::run(*pr)),
+        Task::Fuzz(fuzz) => return finish(fuzz::run(fuzz)),
         Task::Check
         | Task::Lint
         | Task::Test
         | Task::Coverage { .. }
         | Task::Deny
-        | Task::Package => {}
+        | Task::Package
+        | Task::FuzzCheck => {}
     }
     for step in steps(&task, Ctx::from_env()) {
         say(&format!("$ {}", step.display()));
@@ -562,8 +642,9 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        Ctx, ISSUE_CONFIG, ISSUE_FORMS, LCOV_PATH, MIN_LINE_COVERAGE, Step, Task, Trigger,
-        coverage, deny, link_steps, lint, list, nul_separated, package, rust_version, steps, test,
+        Ctx, Fuzz, ISSUE_CONFIG, ISSUE_FORMS, LCOV_PATH, MIN_LINE_COVERAGE, Step, Task, Trigger,
+        coverage, deny, fuzz_check, link_steps, lint, list, nul_separated, package, rust_version,
+        steps, test,
     };
     use crate::step::XTASK;
     use std::ffi::OsString;
@@ -596,11 +677,18 @@ mod tests {
         assert_eq!(parse(&["test"]), Ok(Task::Test));
         assert_eq!(parse(&["deny"]), Ok(Task::Deny));
         assert_eq!(parse(&["package"]), Ok(Task::Package));
+        assert_eq!(parse(&["fuzz-check"]), Ok(Task::FuzzCheck));
         assert_eq!(parse(&["msrv"]), Ok(Task::Msrv));
         assert_eq!(parse(&["check-filters"]), Ok(Task::CheckFilters));
         assert_eq!(parse(&["markdown"]), Ok(Task::Markdown));
         assert_eq!(parse(&["links"]), Ok(Task::Links { compare: None }));
         assert_eq!(parse(&["coverage"]), Ok(Task::Coverage { compare: None }));
+        assert_eq!(
+            parse(&["fuzz"]),
+            Ok(Task::Fuzz(Fuzz::Run {
+                seconds: crate::fuzz::DEFAULT_SECONDS
+            }))
+        );
         let helps: [&[&str]; 4] = [&[], &["help"], &["-h"], &["--help"]];
         for help in helps {
             assert_eq!(parse(help), Ok(Task::Help));
@@ -651,6 +739,20 @@ mod tests {
     }
 
     #[test]
+    fn parses_fuzz() {
+        assert_eq!(
+            parse(&["fuzz", "--time", "600"]),
+            Ok(Task::Fuzz(Fuzz::Run { seconds: 600 }))
+        );
+        assert_eq!(
+            parse(&["fuzz", "--input=fuzz/artifacts/parse/crash-1"]),
+            Ok(Task::Fuzz(Fuzz::Reproduce {
+                input: "fuzz/artifacts/parse/crash-1".into()
+            }))
+        );
+    }
+
+    #[test]
     fn parses_pr_hygiene() {
         assert_eq!(parse(&["pr-hygiene"]), Ok(Task::PrHygiene { pr: None }));
         assert_eq!(
@@ -661,7 +763,7 @@ mod tests {
 
     #[test]
     fn rejects_bad_arguments() {
-        let cases: [(&[&str], &str); 10] = [
+        let cases: [(&[&str], &str); 14] = [
             (&["deploy"], "unknown command `deploy`"),
             (&["lint", "now"], "unexpected argument `now`"),
             (&["coverage", "--compare"], "`--compare` needs a value"),
@@ -677,6 +779,19 @@ mod tests {
                 "`--pr` must be a number, got `x`",
             ),
             (&["pr-hygiene", "12"], "unexpected argument `12`"),
+            (
+                &["fuzz", "--time", "1m"],
+                "`--time` must be a number of seconds, got `1m`",
+            ),
+            (
+                &["fuzz", "--time", "0"],
+                "`--time` must be a number of seconds, got `0`",
+            ),
+            (
+                &["fuzz", "--time", "5", "--input", "a"],
+                "`--time` and `--input` cannot be used together",
+            ),
+            (&["fuzz", "--input"], "`--input` needs a value"),
             (
                 &["pr-size", "--compare", "a", "--compare", "b"],
                 "`--compare` is given twice",
@@ -742,6 +857,18 @@ mod tests {
             ["lychee --no-progress --offline --include-fragments README.md"]
         );
         assert_eq!(lines(&link_steps(&[], &[])), Vec::<String>::new());
+    }
+
+    #[test]
+    fn fuzz_check_formats_and_lints_the_fuzz_target() {
+        assert_eq!(
+            lines(&fuzz_check()),
+            [
+                "cargo fmt --all --check --manifest-path fuzz/Cargo.toml",
+                "cargo clippy --manifest-path fuzz/Cargo.toml --target-dir target/fuzz --all-targets --locked -- -D warnings",
+            ]
+        );
+        assert_eq!(steps(&Task::FuzzCheck, CI), fuzz_check());
     }
 
     #[test]
@@ -824,6 +951,32 @@ mod tests {
         }
     }
 
+    /// The fuzz targets have a Cargo.lock of their own, which holds the
+    /// workspace crates they use. release-please must bump those too, or
+    /// `--locked` fails on the release pull request.
+    #[test]
+    fn release_please_bumps_the_fuzz_lockfile() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let lock = fs::read_to_string(root.join("fuzz/Cargo.lock")).unwrap();
+        let config = fs::read_to_string(root.join("release-please-config.json")).unwrap();
+        let entry = config
+            .split_once(r#""path": "fuzz/Cargo.lock","#)
+            .and_then(|(_, rest)| rest.split_once('}'))
+            .map(|(entry, _)| entry)
+            .expect("add fuzz/Cargo.lock to the extra-files in release-please-config.json");
+        let members = workspace_members(&lock);
+        assert!(members.contains(&"racewater-sql"));
+        for name in members {
+            // The fuzz crate keeps version 0.0.0: it is never released.
+            if name != "racewater-fuzz" {
+                assert!(
+                    entry.contains(&format!("@.name.value=='{name}'")),
+                    "add {name} to the fuzz/Cargo.lock jsonpath in release-please-config.json"
+                );
+            }
+        }
+    }
+
     #[test]
     fn workspace_members_skip_registry_packages() {
         let lock = concat!(
@@ -876,7 +1029,13 @@ mod tests {
     fn check_runs_every_gate() {
         let expected = [lint(CI), test(CI), coverage(CI, None), deny()].concat();
         assert_eq!(steps(&Task::Check, CI), expected);
-        assert_eq!(lines(&deny()), ["cargo deny --locked check"]);
+        assert_eq!(
+            lines(&deny()),
+            [
+                "cargo deny --locked check",
+                "cargo deny --manifest-path fuzz/Cargo.toml --locked check",
+            ]
+        );
         assert_eq!(steps(&Task::Help, CI), Vec::<Step>::new());
     }
 

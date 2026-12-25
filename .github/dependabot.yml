@@ -44,9 +44,10 @@ updates:
       - "type/ci"
       - "area/ci"
 
-  # Cargo.lock for the whole workspace.
+  # Cargo.lock for the whole workspace, and the one of the fuzz targets in
+  # fuzz/, a workspace of its own.
   - package-ecosystem: "cargo"
-    directory: "/"
+    directories: ["/", "/fuzz"]
     schedule:
       interval: "weekly"
     cooldown:

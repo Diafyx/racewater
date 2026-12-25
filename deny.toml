@@ -16,6 +16,15 @@ yanked = "deny"
 allow = ["Apache-2.0", "MIT"]
 confidence-threshold = 0.93
 unused-allowed-license = "allow"
+# The workspace and the fuzz targets share this file, and each meets only
+# some of the exceptions.
+unused-license-exception = "allow"
+
+# libFuzzer, which the fuzz targets in fuzz/ link, is under the NCSA license.
+# The fuzz targets are never distributed.
+[[licenses.exceptions]]
+crate = "libfuzzer-sys"
+allow = ["NCSA"]
 
 [licenses.private]
 # Crates with `publish = false`, such as xtask, are never distributed.
