@@ -11,10 +11,16 @@
 //! The floating point functions (`EXP`, `LN`, `SIN`, `POWER` and the others
 //! of [`MathFunction::uses_java_math`]) call `java.lang.Math`, whose results
 //! may differ from other math libraries in the last bit. racewater computes
-//! them with the `libm` crate, a port of the FreeBSD math library, and the
-//! `java-math` CI job compares its results with Java's on many inputs (see
-//! `compat/math/README.md`). Only the functions in [`JAVA_CHECKED`], whose
-//! results matched Java's bit for bit, are supported.
+//! `SINH`, `COSH`, `TANH` and `ATAN2` as fdlibm does (Java 17 gives fdlibm's
+//! results for these), and the others with the `libm` crate, a port of the
+//! FreeBSD math library. The `java-math` CI job records Java's results on
+//! many inputs in `compat/math/java17.txt` (see `compat/math/README.md`),
+//! and a test compares racewater's with them. Only the functions in
+//! [`JAVA_CHECKED`], whose results matched Java's bit for bit on every
+//! input, are supported: `POWER`, `EXP`, `LN`, `LOG`, `LOG10`, `LOG2`,
+//! `SIN`, `COS`, `TAN` and `COT` are not, because Java 17 computes them
+//! with its own code, which gives other last bits than `libm` on some
+//! inputs.
 //!
 //! `RAND`, `RAND_INTEGER` and `UUID` are not supported: their results are
 //! random, so no recording can check them.
@@ -39,6 +45,7 @@ use crate::expr::{ColumnLookup, ExprKind, TypedExpr, Value, bind as bind_expr};
 use crate::java;
 use crate::rules::{self, ArithmeticOp};
 
+mod fdlibm;
 #[cfg(test)]
 mod tests;
 
@@ -143,18 +150,8 @@ const NAMES: [(&str, MathFunction); 29] = [
 /// The floating point functions whose results matched Java's bit for bit
 /// on every input of `compat/math/java17.txt`. A function of
 /// [`MathFunction::uses_java_math`] that is not here is not supported.
-pub(crate) const JAVA_CHECKED: [MathFunction; 20] = [
-    MathFunction::Power,
+pub(crate) const JAVA_CHECKED: [MathFunction; 10] = [
     MathFunction::Sqrt,
-    MathFunction::Exp,
-    MathFunction::Ln,
-    MathFunction::Log10,
-    MathFunction::Log2,
-    MathFunction::Log,
-    MathFunction::Sin,
-    MathFunction::Cos,
-    MathFunction::Tan,
-    MathFunction::Cot,
     MathFunction::Asin,
     MathFunction::Acos,
     MathFunction::Atan,
@@ -428,7 +425,8 @@ fn result_type(
         }
         if !checked.contains(&function) {
             return not_supported(
-                "its results differ from Java's Math in the last bit on some inputs",
+                "racewater's results differ from Java's Math, which Flink uses, in \
+                 the last bit on some inputs",
             );
         }
         let decimal = |ty| matches!(ty, SqlType::Decimal { .. });
@@ -723,10 +721,10 @@ pub(crate) fn java_double(function: MathFunction, x: f64, y: f64) -> f64 {
         MathFunction::Asin => libm::asin(x),
         MathFunction::Acos => libm::acos(x),
         MathFunction::Atan => libm::atan(x),
-        MathFunction::Atan2 => libm::atan2(x, y),
-        MathFunction::Sinh => libm::sinh(x),
-        MathFunction::Cosh => libm::cosh(x),
-        MathFunction::Tanh => libm::tanh(x),
+        MathFunction::Atan2 => fdlibm::atan2(x, y),
+        MathFunction::Sinh => fdlibm::sinh(x),
+        MathFunction::Cosh => fdlibm::cosh(x),
+        MathFunction::Tanh => fdlibm::tanh(x),
         MathFunction::Degrees => x * RADIANS_TO_DEGREES,
         MathFunction::Radians => x * DEGREES_TO_RADIANS,
         // Not a function of Java's Math.
