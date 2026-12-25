@@ -10,9 +10,9 @@ use racewater_sql::types::SqlType;
 use racewater_sql::{ErrorKind, Location, Span};
 
 use super::{
-    JAVA_CHECKED, MathFunction, Mode, NAMES, bind, compute, decimal_f64, integer, java_double,
-    java_f64, java_signum, result_type, round, round_decimal, round_double, round_scaled, scale_up,
-    shift_down, sqrt_as_power,
+    JAVA_CHECKED, MathFunction, Mode, NAMES, bind, compute, decimal_f64, fdlibm, integer,
+    java_double, java_f64, java_signum, result_type, round, round_decimal, round_double,
+    round_scaled, scale_up, shift_down, sqrt_as_power,
 };
 use crate::error::EvalErrorKind;
 use crate::expr::{Columns, Value};
@@ -188,6 +188,53 @@ fn java_double_computes_each_function_as_flinks_code() {
     assert_eq!(f(MathFunction::Radians, 180.0, 0.0), std::f64::consts::PI);
     // Not a function of Java's Math.
     assert!(f(MathFunction::Abs, 1.0, 0.0).is_nan());
+}
+
+// Each branch of fdlibm's `exp` and `expm1`, with fdlibm's bits: SINH, COSH
+// and TANH call them only on some finite values.
+#[test]
+fn fdlibm_exp_and_expm1_take_every_branch() {
+    let bits = |x: f64| x.to_bits();
+    assert!(fdlibm::exp(f64::NAN).is_nan());
+    assert_eq!(fdlibm::exp(f64::INFINITY), f64::INFINITY);
+    assert_eq!(bits(fdlibm::exp(f64::NEG_INFINITY)), bits(0.0));
+    assert_eq!(fdlibm::exp(710.0), f64::INFINITY);
+    assert_eq!(fdlibm::exp(-746.0), 0.0);
+    // A subnormal result.
+    assert_eq!(bits(fdlibm::exp(-740.0)), 0x55);
+    assert_eq!(fdlibm::exp(1e-30), 1.0);
+    assert_eq!(bits(fdlibm::exp(0.1)), 0x3ff1_aec7_b35a_00d4);
+    assert_eq!(bits(fdlibm::exp(-0.5)), 0x3fe3_68b2_fc6f_960a);
+    assert_eq!(bits(fdlibm::exp(0.5)), 0x3ffa_6129_8e1e_069c);
+    assert_eq!(bits(fdlibm::exp(2.0)), 0x401d_8e64_b8d4_ddae);
+    assert!(fdlibm::expm1(f64::NAN).is_nan());
+    assert_eq!(fdlibm::expm1(f64::INFINITY), f64::INFINITY);
+    assert_eq!(fdlibm::expm1(f64::NEG_INFINITY), -1.0);
+    assert_eq!(fdlibm::expm1(710.0), f64::INFINITY);
+    assert_eq!(fdlibm::expm1(-40.0), -1.0);
+    assert_eq!(fdlibm::expm1(1e-20), 1e-20);
+    for (x, expected) in [
+        (0.1, 0x3fba_ec7b_35a0_0d3a),
+        (-0.5, 0xbfd9_2e9a_0720_d3ec),
+        (0.4, 0x3fdf_7a0e_4bee_ff80),
+        (1.0, 0x3ffb_7e15_1628_aed2),
+        (-2.0, 0xbfeb_ab55_5710_1f8d),
+        (40.0, 0x438a_220d_3979_72ea),
+        (5.0, 0x4062_6d38_9970_338f),
+        (20.0, 0x41bc_eb08_8a68_e804),
+    ] {
+        assert_eq!(bits(fdlibm::expm1(x)), expected, "expm1({x})");
+    }
+}
+
+#[test]
+fn fdlibm_atan2_keeps_its_last_bits() {
+    // fdlibm's way for a huge y / x, where FreeBSD's gives PI / 2.
+    assert_eq!(
+        fdlibm::atan2(f64::MAX, -1.0).to_bits(),
+        0x3ff9_21fb_5444_2d19
+    );
+    assert_eq!(fdlibm::atan2(-1.0, -1e300), -std::f64::consts::PI);
 }
 
 #[test]

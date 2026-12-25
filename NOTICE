@@ -1,2 +1,13 @@
 racewater
 Copyright The racewater Authors
+
+crates/functions/src/math/fdlibm.rs is written from fdlibm 5.3
+(https://netlib.org/fdlibm/): e_exp.c, s_expm1.c (2004) and e_sinh.c,
+e_cosh.c, s_tanh.c, e_atan2.c (1993), which carry this notice:
+
+  Copyright (C) 1993, 2004 by Sun Microsystems, Inc. All rights reserved.
+
+  Developed at SunSoft, a Sun Microsystems, Inc. business.
+  Permission to use, copy, modify, and distribute this
+  software is freely granted, provided that this notice
+  is preserved.

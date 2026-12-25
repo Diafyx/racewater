@@ -414,74 +414,33 @@ fn floating_point_functions_take_doubles() {
     let x = 2.5_f64;
     same_doubles("SQRT(d)", [Some(x.sqrt()), Some(0.0), None, Some(f64::NAN)]);
     assert_eq!(doubles("SQRT(d)")[1].unwrap().to_bits(), 0.0_f64.to_bits());
-    same_doubles(
-        "EXP(m)",
-        [
-            Some(libm::exp(1.25)),
-            Some(libm::exp(-0.05)),
-            None,
-            Some(1.0),
-        ],
-    );
-    same_doubles(
-        "LN(i)",
-        [
-            Some(libm::log(2_147_483_647.0)),
-            Some(f64::NAN),
-            None,
-            Some(f64::NEG_INFINITY),
-        ],
-    );
-    same_doubles(
-        "LOG(l)",
-        [
-            Some(libm::log(9_223_372_036_854_775_807.0)),
-            Some(f64::NAN),
-            None,
-            Some(f64::NAN),
-        ],
-    );
-    same_doubles(
-        "LOG10(s)",
-        [
-            Some(libm::log10(32767.0)),
-            Some(f64::NAN),
-            None,
-            Some(libm::log10(2.0)),
-        ],
-    );
-    let log2 = |x: f64| libm::log(x) / libm::log(2.0);
-    same_doubles(
-        "LOG2(f)",
-        [
-            Some(log2(1.5)),
-            Some(f64::NEG_INFINITY),
-            None,
-            Some(f64::NAN),
-        ],
-    );
-    same_doubles(
-        "LOG(2, m)",
-        [
-            Some(libm::log(1.25) / libm::log(2.0)),
-            Some(f64::NAN),
-            None,
-            Some(f64::NEG_INFINITY),
-        ],
-    );
-    same_doubles(
+}
+
+/// The functions whose results differ from Java's in the last bit on some
+/// inputs of `compat/math/java17.txt`.
+#[test]
+fn functions_that_differ_from_java_are_not_supported() {
+    for sql in [
         "POWER(i, 2)",
-        [
-            Some(libm::pow(2_147_483_647.0, 2.0)),
-            Some(libm::pow(-2_147_483_648.0, 2.0)),
-            None,
-            Some(0.0),
-        ],
-    );
-    same_doubles(
-        "POWER(m, -1)",
-        [Some(0.8), Some(-20.0), None, Some(f64::INFINITY)],
-    );
+        "POWER(t, f)",
+        "EXP(m)",
+        "LN(i)",
+        "LOG(l)",
+        "LOG(2, m)",
+        "LOG10(s)",
+        "LOG2(f)",
+        "SIN(d)",
+        "COS(d)",
+        "TAN(d)",
+        "COT(d)",
+    ] {
+        let (kind, message) = bind_error(sql);
+        assert_eq!(kind, ErrorKind::NotSupported, "{sql}: {message}");
+        assert!(
+            message.contains("differ from Java's Math"),
+            "{sql}: {message}"
+        );
+    }
 }
 
 /// A function of one DOUBLE, as racewater's kernels compute it.
@@ -489,17 +448,10 @@ type Kernel = fn(f64) -> f64;
 
 #[test]
 fn trigonometric_functions_take_doubles() {
-    let unary: [(&str, Kernel); 12] = [
-        ("SIN", libm::sin),
-        ("COS", libm::cos),
-        ("TAN", libm::tan),
-        ("COT", |x| 1.0 / libm::tan(x)),
+    let unary: [(&str, Kernel); 5] = [
         ("ASIN", libm::asin),
         ("ACOS", libm::acos),
         ("ATAN", libm::atan),
-        ("SINH", libm::sinh),
-        ("COSH", libm::cosh),
-        ("TANH", libm::tanh),
         ("DEGREES", |x| x * (180.0 / std::f64::consts::PI)),
         ("RADIANS", |x| x * (std::f64::consts::PI / 180.0)),
     ];
@@ -514,11 +466,24 @@ fn trigonometric_functions_take_doubles() {
             ],
         );
     }
+    // fdlibm's results, which are Java's: the bits of SINH, COSH and TANH
+    // of 2.5.
+    let hyperbolic = [
+        ("SINH", 0x4018_3368_cdb0_b6d3, -0.0),
+        ("COSH", 0x4018_8776_e4b3_0aa3, 1.0),
+        ("TANH", 0x3fef_9258_260a_71c2, -0.0),
+    ];
+    for (name, bits, zero) in hyperbolic {
+        same_doubles(
+            &format!("{name}(d)"),
+            [Some(f64::from_bits(bits)), Some(zero), None, Some(f64::NAN)],
+        );
+    }
     same_doubles(
         "ATAN2(d, i)",
         [
-            Some(libm::atan2(2.5, 2_147_483_647.0)),
-            Some(libm::atan2(-0.0, -2_147_483_648.0)),
+            Some(f64::from_bits(0x3e14_0000_0028_0000)),
+            Some(-std::f64::consts::PI),
             None,
             Some(f64::NAN),
         ],
@@ -526,8 +491,8 @@ fn trigonometric_functions_take_doubles() {
     same_doubles(
         "ATAN2(m, m)",
         [
-            Some(libm::atan2(1.25, 1.25)),
-            Some(libm::atan2(-0.05, -0.05)),
+            Some(std::f64::consts::FRAC_PI_4),
+            Some(f64::from_bits(0xc002_d97c_7f33_21d2)),
             None,
             Some(0.0),
         ],
@@ -536,7 +501,6 @@ fn trigonometric_functions_take_doubles() {
 
 #[test]
 fn the_other_functions_take_flinks_types() {
-    assert_eq!(type_of("POWER(t, f)"), SqlType::Double);
     assert_eq!(type_of("SQRT(m)"), SqlType::Double);
     check("PI()", SqlType::Double, ["3.141592653589793"; 4]);
     check("e()", SqlType::Double, ["2.718281828459045"; 4]);
@@ -565,8 +529,8 @@ fn the_other_functions_take_flinks_types() {
 fn math_calls_print_with_their_names() {
     assert_eq!(typed("ROUND(m, 1)").to_string(), "ROUND($7, 1)");
     assert_eq!(typed("ceiling(d)").to_string(), "CEIL($6)");
-    assert_eq!(typed("LOG(d)").to_string(), "LN($6)");
-    assert_eq!(typed("LOG(2, d)").to_string(), "LOG(2, $6)");
+    assert_eq!(typed("SINH(d)").to_string(), "SINH($6)");
+    assert_eq!(typed("ATAN2(2, d)").to_string(), "ATAN2(2, $6)");
     assert_eq!(typed("PI()").to_string(), "3.141592653589793");
     assert_eq!(typed("MOD(i, 3)").to_string(), "($3 % 3)");
     let typed = typed("ATAN2(d, i)");

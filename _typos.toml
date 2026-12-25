@@ -7,6 +7,8 @@ extend-exclude = [
   "package-lock.json",
   "compat/floats/java17.txt",
   "compat/floats/values.txt",
+  # Bits in hexadecimal, made by CI (compat/math/README.md).
+  "compat/math/java17.txt",
   "crates/functions/src/string/java17.txt",
 ]
 

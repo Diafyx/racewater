@@ -857,7 +857,6 @@ fn function_syntax_is_not_supported_until_its_family_lands() {
         ("v LIKE 'a%'", "LIKE", 24),
         ("v NOT LIKE 'a!%' ESCAPE '!'", "LIKE", 24),
         ("v SIMILAR TO 'a'", "SIMILAR TO", 24),
-        ("CEIL(d)", "the function CEIL", 24),
         // Inside another expression, the error points at the form.
         ("CASE WHEN b THEN v LIKE 'a' END", "LIKE", 41),
         ("NOT (v LIKE 'a')", "LIKE", 29),

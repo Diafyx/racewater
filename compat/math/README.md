@@ -5,8 +5,14 @@ Flink 2.3.1 computes `EXP`, `LN`, `LOG10`, `LOG2`, `LOG`, `POWER`, `SQRT`,
 `TANH`, `DEGREES` and `RADIANS` with `java.lang.Math` on DOUBLE values. Java's
 Math may give other results than other math libraries in the last bit, and
 on x86-64 the JVM replaces some of its methods with its own code. racewater
-computes these functions with the `libm` crate, and supports a function only
-if its results match Java's bit for bit.
+supports a function only if its results match Java's bit for bit.
+
+| Functions | Java 17 | racewater | Supported |
+| --- | --- | --- | --- |
+| `SINH`, `COSH`, `TANH`, `ATAN2` | fdlibm | fdlibm's code, written again in Rust (`crates/functions/src/math/fdlibm.rs`) | yes |
+| `ASIN`, `ACOS`, `ATAN` | fdlibm | the `libm` crate | yes |
+| `SQRT`, `DEGREES`, `RADIANS` | `Math.pow(x, 0.5)`, a multiplication | IEEE square root, a multiplication | yes |
+| `POWER`, `EXP`, `LN`, `LOG`, `LOG10`, `LOG2`, `SIN`, `COS`, `TAN`, `COT` | the JVM's own code | the `libm` crate | no: other last bits on some inputs |
 
 ```text
 compat/math/
