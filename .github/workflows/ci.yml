@@ -338,6 +338,13 @@ jobs:
   # Fails if the output differs from crates/functions/src/string/java17.txt,
   # and uploads it as the java-strings artifact. See
   # crates/functions/src/string/case.rs.
+  # Also runs compat/flink/StringExtrasResults.java on the calls of
+  # crates/functions/src/string_extras/java_samples.txt: what Java's
+  # Formatter, URL, URLEncoder, URLDecoder and number parsers give, which
+  # PRINTF, PARSE_URL, URL_ENCODE, URL_DECODE and IS_DECIMAL use. Fails if
+  # the output differs from crates/functions/src/string_extras/java17.txt,
+  # and uploads it in the same artifact, as string_extras/java17.txt. See
+  # crates/functions/src/string_extras/java.rs.
   java-strings:
     name: java-strings
     needs: changes
@@ -349,7 +356,7 @@ jobs:
         with:
           persist-credentials: false
       # The image has a Java runtime only, so the runner's Java 17 compiles
-      # CaseMappingResults.java first. The results come from the image's
+      # CaseMappingResults.java and StringExtrasResults.java first. The results come from the image's
       # Java, with its default locale, as Flink runs.
       - name: Compute the results with the Java of the Flink image
         run: |
@@ -358,17 +365,25 @@ jobs:
             echo "::error::compat/flink/compose.yaml must use exactly one image, found: $image"
             exit 1
           fi
-          mkdir "$RUNNER_TEMP/classes" "$RUNNER_TEMP/java-strings"
-          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" compat/flink/CaseMappingResults.java
+          mkdir -p "$RUNNER_TEMP/classes" "$RUNNER_TEMP/java-strings/string_extras"
+          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" \
+            compat/flink/CaseMappingResults.java compat/flink/StringExtrasResults.java
           docker run --rm --entrypoint java "$image" -version
           docker run --rm --entrypoint java \
             -v "$RUNNER_TEMP/classes:/classes:ro" \
             "$image" -cp /classes CaseMappingResults \
             > "$RUNNER_TEMP/java-strings/java17.txt"
+          docker run --rm --entrypoint java \
+            -v "$RUNNER_TEMP/classes:/classes:ro" \
+            -v "$GITHUB_WORKSPACE/crates/functions/src/string_extras:/samples:ro" \
+            "$image" -cp /classes StringExtrasResults /samples/java_samples.txt \
+            > "$RUNNER_TEMP/java-strings/string_extras/java17.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: java-strings
-          path: ${{ runner.temp }}/java-strings/java17.txt
+          path: |
+            ${{ runner.temp }}/java-strings/java17.txt
+            ${{ runner.temp }}/java-strings/string_extras/java17.txt
           retention-days: 14
       - name: Compare with crates/functions/src/string/java17.txt
         run: |
@@ -376,6 +391,14 @@ jobs:
           if ! diff -q "$committed" "$RUNNER_TEMP/java-strings/java17.txt"; then
             diff -u "$committed" "$RUNNER_TEMP/java-strings/java17.txt" | head -n 100
             echo "::error::Java gives other results than $committed: commit java17.txt from the java-strings artifact of this run"
+            exit 1
+          fi
+      - name: Compare with crates/functions/src/string_extras/java17.txt
+        run: |
+          committed=crates/functions/src/string_extras/java17.txt
+          if ! diff -q "$committed" "$RUNNER_TEMP/java-strings/string_extras/java17.txt"; then
+            diff -u "$committed" "$RUNNER_TEMP/java-strings/string_extras/java17.txt" | head -n 100
+            echo "::error::Java gives other results than $committed: commit string_extras/java17.txt from the java-strings artifact of this run"
             exit 1
           fi
 

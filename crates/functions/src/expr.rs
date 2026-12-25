@@ -11,6 +11,7 @@ use racewater_sql::{Error, Span};
 
 use crate::rules::{self, ArithmeticOp, ComparisonOp};
 use crate::string::StringFunction;
+use crate::string_extras::StringExtraFunction;
 
 /// A value of a literal.
 ///
@@ -94,6 +95,13 @@ pub enum ExprKind {
         /// The operands, in order.
         args: Vec<TypedExpr>,
     },
+    /// One of the other string functions, such as `LPAD(s, 5, 'x')`.
+    StringExtra {
+        /// The function.
+        function: StringExtraFunction,
+        /// The operands, in order.
+        args: Vec<TypedExpr>,
+    },
 }
 
 impl TypedExpr {
@@ -138,7 +146,9 @@ impl TypedExpr {
             | ExprKind::And(left, right)
             | ExprKind::Or(left, right)
             | ExprKind::NullIf(left, right) => vec![left, right],
-            ExprKind::String { args, .. } => args.iter().collect(),
+            ExprKind::String { args, .. } | ExprKind::StringExtra { args, .. } => {
+                args.iter().collect()
+            }
         }
     }
 }
@@ -226,7 +236,7 @@ impl ColumnLookup for Columns {
 ///
 /// A column that does not exist, operands that Flink rejects, and every
 /// part whose Flink behaviour racewater does not follow yet, such as a
-/// function call other than `NULLIF`, the special syntax of the other
+/// function that racewater does not have, the special syntax of the other
 /// built-in functions (`CASE`, `LIKE`, `IN` and the like),
 /// `NULL` outside `CAST(NULL AS type)`, or a constant
 /// expression that fails when computed (Flink computes those while
@@ -278,6 +288,10 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
             if !name.quoted && name.value.eq_ignore_ascii_case("NULLIF") {
                 nullif(args, *span, columns)?
             } else if let Some(typed) = crate::string::bind_function(name, args, *span, columns)? {
+                typed
+            } else if let Some(typed) =
+                crate::string_extras::bind_function(name, args, *span, columns)?
+            {
                 typed
             } else {
                 return Err(Error::not_supported(

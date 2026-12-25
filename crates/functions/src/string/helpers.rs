@@ -140,7 +140,7 @@ pub(crate) fn integer(
 }
 
 /// The length of a CHAR or VARCHAR; 0 for any other type.
-pub(super) fn length(data_type: SqlType) -> u32 {
+pub(crate) fn length(data_type: SqlType) -> u32 {
     match data_type {
         SqlType::Char(length) | SqlType::Varchar(length) => length,
         _ => 0,

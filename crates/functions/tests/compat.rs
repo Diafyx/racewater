@@ -30,10 +30,18 @@ use racewater_sql::{Error, ErrorKind, parse};
 /// Cases that use what racewater does not follow yet, until their
 /// recording shows what Flink does: racewater rejects them while planning
 /// or, for a value it does not support yet, while computing.
-const NOT_SUPPORTED_YET: [&str; 3] = [
+/// `string_parse_url` and `string_printf` wait for the Java results of the
+/// current `java_samples.txt` (see `string_extras/java.rs`): they leave this
+/// list once that `java17.txt` is committed.
+const NOT_SUPPORTED_YET: [&str; 8] = [
     "compare_char_varchar",
+    "string_is_unicode",
     "string_overlay_more",
+    "string_parse_url",
+    "string_printf",
+    "string_split_replace_quirks",
     "string_trim_more",
+    "string_url_quirks",
 ];
 
 /// Rows of named, typed columns.
