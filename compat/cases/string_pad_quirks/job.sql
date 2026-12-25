@@ -1,6 +1,5 @@
 -- LPAD with a negative length and RPAD with an empty pad, where Flink's
--- Java gives NULL. racewater rejects them until this recording shows what
--- the job prints.
+-- Java gives NULL. racewater copies what this recording shows.
 CREATE TABLE source (
   s STRING,
   i INT

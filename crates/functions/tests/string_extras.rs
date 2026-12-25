@@ -201,21 +201,18 @@ fn lpad_and_rpad_count_code_points() {
     );
     check("RPAD(a, 0, 'x')", STRING, ["", "", "null", ""]);
     check("LPAD(a, t, 'x')", STRING, ["H", " MiXe", "null", "xxx"]);
-    fails_at_run_time(
-        "LPAD(a, i, 'x')",
-        "LPAD with a negative length or an empty pad",
-    );
-    fails_at_run_time(
-        "RPAD(c, 2, a)",
-        "RPAD with a negative length or an empty pad",
+    // A negative length or an empty pad gives NULL (string_pad_quirks).
+    check("LPAD(a, i, 'x')", STRING, ["He", "null", "null", ""]);
+    check("RPAD(c, 2, a)", STRING, ["ab", "1 ", "null", "null"]);
+    check(
+        "LPAD('ab', -1, 'x')",
+        STRING,
+        ["null", "null", "null", "null"],
     );
     fails_at_run_time(
         "LPAD(a, 20000000, 'x')",
         "LPAD with a result of 20000000 characters",
     );
-    let (kind, message) = bind_error("LPAD('ab', -1, 'x')");
-    assert_eq!(kind, ErrorKind::NotSupported);
-    assert!(message.starts_with("a constant expression that fails"));
     rejected(
         ErrorKind::Invalid,
         &[
@@ -452,17 +449,16 @@ fn split_index_keeps_empty_tokens() {
 fn ascii_and_chr() {
     check("ASCII(a)", SqlType::Int, ["72", "32", "null", "0"]);
     check("ASCII(c)", SqlType::Int, ["97", "49", "null", "32"]);
-    fails_at_run_time(
-        "ASCII(u)",
-        "ASCII of a string that starts with a character outside ASCII",
-    );
+    // The first UTF-8 byte as a signed byte (string_ascii_chr_quirks).
+    check("ASCII(u)", SqlType::Int, ["97", "-61", "null", "-16"]);
     check("CHR(t)", STRING, ["\u{1}", "\u{5}", "null", "\u{3}"]);
     check("CHR(97)", STRING, ["a", "a", "a", "a"]);
     check("CHR(353)", STRING, ["a", "a", "a", "a"]);
     check("CHR(233)", STRING, ["\u{e9}", "\u{e9}", "\u{e9}", "\u{e9}"]);
     check("CHR(256)", STRING, ["\0", "\0", "\0", "\0"]);
     check("CHR(l)", STRING, ["\u{ff}", "\u{1}", "null", "\u{1}"]);
-    fails_at_run_time("CHR(i)", "CHR(-1)");
+    // A negative number gives the empty string (string_ascii_chr_quirks).
+    check("CHR(i)", STRING, ["\u{2}", "", "null", "\0"]);
     rejected(
         ErrorKind::Invalid,
         &[
@@ -566,10 +562,21 @@ fn elt_picks_a_value() {
             ),
         ],
     );
-    let (kind, message) = bind_error("ELT(l, 'x')");
-    assert_eq!(kind, ErrorKind::NotSupported);
-    assert!(message.starts_with("ELT with a BIGINT index"), "{message}");
-    not_supported(&["ELT(t, a)", "ELT(-1, 'x')", "ELT(1 + 1, 'x')"]);
+    // An index that is not an INT gives NULL outside the values
+    // (string_ascii_chr_quirks); inside them, Flink casts it to an Integer.
+    check(
+        "ELT(CAST(i AS BIGINT), 'x')",
+        SqlType::Char(1),
+        ["null", "null", "null", "null"],
+    );
+    check(
+        "ELT(CAST(NULL AS BIGINT), 'x')",
+        SqlType::Char(1),
+        ["null", "null", "null", "null"],
+    );
+    fails_at_run_time("ELT(t, a)", "ELT with the TINYINT index 1");
+    fails_at_run_time("ELT(l, 'x', 'y')", "ELT with the BIGINT index 1");
+    not_supported(&["ELT(-1, 'x')", "ELT(1 + 1, 'x')"]);
 }
 
 #[test]
@@ -623,7 +630,6 @@ fn is_alpha_is_digit_and_is_decimal() {
         SqlType::Boolean,
         ["FALSE", "FALSE", "FALSE", "FALSE"],
     );
-    fails_at_run_time("IS_DIGIT(t)", "IS_DIGIT of a NULL number");
     check(
         "IS_DECIMAL(n)",
         SqlType::Boolean,
@@ -639,12 +645,15 @@ fn is_alpha_is_digit_and_is_decimal() {
         SqlType::Boolean,
         ["TRUE", "TRUE", "TRUE", "TRUE"],
     );
-    fails_at_run_time("IS_DECIMAL(i)", "IS_DECIMAL of a NULL number");
     fails_at_run_time(
         "IS_DECIMAL(u)",
         "IS_DECIMAL of text with a character outside ASCII",
     );
-    fails_at_run_time("IS_DECIMAL(a)", "IS_DECIMAL of \" MiXeD a1B \"");
+    check(
+        "IS_DECIMAL(a)",
+        SqlType::Boolean,
+        ["FALSE", "FALSE", "FALSE", "FALSE"],
+    );
     rejected(
         ErrorKind::Invalid,
         &[
@@ -655,9 +664,52 @@ fn is_alpha_is_digit_and_is_decimal() {
             ("IS_DIGIT()", "IS_DIGIT takes 1 argument, not 0"),
         ],
     );
-    let (kind, message) = bind_error("IS_DECIMAL(m)");
-    assert_eq!(kind, ErrorKind::NotSupported);
-    assert!(message.starts_with("IS_DECIMAL of a DECIMAL"), "{message}");
+}
+
+/// What `string_is_quirks` recorded: a NULL number gives what a value of
+/// its type gives, a DECIMAL is no decimal, and text that Java's
+/// `Double.parseDouble` reads is.
+#[test]
+fn is_digit_and_is_decimal_follow_the_recording() {
+    // A NULL number gives what a value of its type gives (string_is_quirks).
+    check(
+        "IS_DIGIT(t)",
+        SqlType::Boolean,
+        ["TRUE", "TRUE", "TRUE", "TRUE"],
+    );
+    check(
+        "IS_DIGIT(d)",
+        SqlType::Boolean,
+        ["FALSE", "FALSE", "FALSE", "FALSE"],
+    );
+    check(
+        "IS_DIGIT(m)",
+        SqlType::Boolean,
+        ["FALSE", "FALSE", "FALSE", "FALSE"],
+    );
+    check(
+        "IS_DECIMAL(i)",
+        SqlType::Boolean,
+        ["TRUE", "TRUE", "TRUE", "TRUE"],
+    );
+    check(
+        "IS_DECIMAL(d)",
+        SqlType::Boolean,
+        ["TRUE", "TRUE", "TRUE", "TRUE"],
+    );
+    // A DECIMAL comes as a DecimalData, which isDecimal does not take for a
+    // number (string_is_quirks).
+    check(
+        "IS_DECIMAL(m)",
+        SqlType::Boolean,
+        ["FALSE", "FALSE", "FALSE", "FALSE"],
+    );
+    // Text that Java's Double.parseDouble reads (string_is_quirks).
+    check(
+        "IS_DECIMAL(CONCAT(' ', SPLIT_INDEX(n, '.', 0), 'd '))",
+        SqlType::Boolean,
+        ["TRUE", "TRUE", "FALSE", "FALSE"],
+    );
 }
 
 #[test]

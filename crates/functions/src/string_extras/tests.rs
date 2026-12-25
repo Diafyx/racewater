@@ -479,6 +479,22 @@ fn is_decimal_reads_numbers_as_java_does() {
         "+7",
         "99999999999999999999",
         "0",
+        // Forms that only Double.parseDouble reads (string_is_quirks).
+        " 1",
+        "1 ",
+        "\t1\n",
+        "NaN",
+        "-NaN",
+        "-Infinity",
+        "1d",
+        "1.5F",
+        "1e5f",
+        ".5D",
+        "0x1p3",
+        "0X1P-3d",
+        "0x.8p1",
+        "0xA.p+1",
+        "0xep3",
     ] {
         assert_eq!(is_decimal(text), Ok(true), "{text}");
     }
@@ -496,24 +512,31 @@ fn is_decimal_reads_numbers_as_java_does() {
         "1.5x",
         "dd",
         "a\u{1f600}",
+        "",
+        " ",
+        "+",
+        "d",
+        "1dd",
+        "1 d",
+        "nan",
+        "NaNd",
+        "Infinityd",
+        "0x10",
+        "0X1",
+        "0x",
+        "0xp1",
+        "0x.p1",
+        "0x1p",
+        "0x1p+",
+        "0x1px",
+        "0x1g",
+        "0x1.2.3p1",
+        "x1p1",
     ] {
         assert_eq!(is_decimal(text), Ok(false), "{text}");
     }
-    for text in [
-        " 1",
-        "1 ",
-        "\t1",
-        "NaN",
-        "-Infinity",
-        "1d",
-        "1.5F",
-        "0x1p3",
-        "0X1",
-        "\u{663}",
-    ] {
-        let error = is_decimal(text).unwrap_err();
-        assert_eq!(error.kind(), EvalErrorKind::NotSupported, "{text}");
-    }
+    let error = is_decimal("\u{663}").unwrap_err();
+    assert_eq!(error.kind(), EvalErrorKind::NotSupported);
 }
 
 #[test]
@@ -521,7 +544,7 @@ fn kernels_outside_what_sql_reaches() {
     assert_eq!(text(None), "");
     assert_eq!(int(None), 0);
     assert_eq!(int(Some(&string("1"))), 0);
-    assert_eq!(elt(&[]), None);
+    assert_eq!(elt(SqlType::Int, &[]), Ok(None));
     let error = replace(&"a".repeat(4096), "a", &"b".repeat(8192)).unwrap_err();
     assert!(
         error
@@ -679,6 +702,22 @@ fn the_committed_java_results_are_read() {
     // result racewater supports must be Java's.
     let compared = compare(java::SAMPLES, java::JAVA17).unwrap();
     assert_eq!(compared > 0, java::recorded());
+}
+
+#[test]
+fn every_ascii_is_decimal_sample_has_a_racewater_result() {
+    // racewater takes all ASCII text, so `compare` checks each of these
+    // samples against Java once the results are recorded.
+    let mut checked = 0;
+    for sample in java::data_lines(java::SAMPLES) {
+        if let Some(text) = sample.strip_prefix("IS_DECIMAL\ts:")
+            && unescape(text).is_ascii()
+        {
+            assert!(racewater_result(sample).is_some(), "{sample}");
+            checked += 1;
+        }
+    }
+    assert!(checked >= 90, "checked only {checked}");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 -- PRINTF with %d, %x, %s and %%, flags and widths, an emoji (a width counts
--- UTF-16 units) and a BOOLEAN. racewater runs it once the Java results in
--- crates/functions/src/string_extras/java17.txt are recorded.
+-- UTF-16 units) and a BOOLEAN. No sink column is named after a type: DECIMAL
+-- and BOOLEAN are SQL keywords in Flink.
 CREATE TABLE source (
   s STRING,
   i INT
@@ -16,15 +16,15 @@ CREATE TABLE source (
 
 CREATE TABLE sink (
   s STRING,
-  decimal STRING,
-  widths STRING,
-  zeros STRING,
-  plus STRING,
-  hex STRING,
-  strings STRING,
-  boolean STRING,
-  percent STRING,
-  unicode_width STRING
+  fmt_decimal STRING,
+  fmt_widths STRING,
+  fmt_zeros STRING,
+  fmt_plus STRING,
+  fmt_hex STRING,
+  fmt_strings STRING,
+  fmt_boolean STRING,
+  fmt_percent STRING,
+  fmt_unicode_width STRING
 ) WITH (
   'connector' = 'print'
 );
@@ -38,7 +38,7 @@ SELECT
   PRINTF('%+d', i),
   PRINTF('%x|%#x|%#06x', i + 9, i + 9, i + 253),
   PRINTF('%s|%5s|%-5s|', s, s, s),
-  PRINTF('%s %s', i, s = '1'),
+  PRINTF('%s %s', i, i = 1),
   PRINTF('100%% %s', CONCAT('é😀', s)),
   PRINTF('%4s|', CONCAT('😀', s))
 FROM source;

@@ -25,22 +25,30 @@
 //! CHAR(n) values keep their trailing spaces, as everywhere.
 //!
 //! racewater copies a form whose Flink result looks like a quirk only once
-//! a recorded case shows what Flink does. Until then it stops with a not
-//! supported error, while planning where the form shows in the types, and
-//! otherwise on the first row that needs it:
+//! a recorded case shows what Flink does. These are recorded, and copied:
 //!
-//! - `LPAD` and `RPAD` with a negative length or an empty pad (Flink gives
-//!   `NULL`, even where the type says NOT NULL);
+//! - `LPAD` and `RPAD` with a negative length or an empty pad give `NULL`
+//!   (`string_pad_quirks`);
+//! - `ASCII` of a string that starts with a character outside ASCII gives
+//!   its first UTF-8 byte as a signed (negative) number, and `CHR` of a
+//!   negative number the empty string (`string_ascii_chr_quirks`);
+//! - `ELT` with an index that is not an INT gives `NULL` when the index is
+//!   outside the values (`string_ascii_chr_quirks`);
+//! - `IS_DIGIT` and `IS_DECIMAL` of a `NULL` number give what they give for
+//!   a value of its type, as Flink's generated code passes a default value;
+//!   `IS_DECIMAL` of a DECIMAL is FALSE; `IS_DECIMAL` of text follows Java's
+//!   `Double.parseDouble`: spaces around it, `NaN`, `Infinity`, hexadecimal
+//!   and a type suffix such as `1d` (`string_is_quirks`).
+//!
+//! The others stop with a not supported error until a recording shows them,
+//! while planning where the form shows in the types, and otherwise on the
+//! first row that needs it:
+//!
 //! - `REPLACE` of the empty string, and `SPLIT_INDEX` with an empty
 //!   separator (which splits at whitespace);
-//! - `ASCII` of a string that starts with a character outside ASCII (Flink
-//!   gives a negative number), and `CHR` of a negative number;
-//! - `ELT` with an index that is not an INT (Flink's `EltFunction` casts it
-//!   to `Integer`), or a constant index other than a literal;
-//! - `IS_DIGIT` and `IS_DECIMAL` of a `NULL` number (Flink's generated code
-//!   passes a default value then), `IS_DECIMAL` of a DECIMAL, and text that
-//!   Java's `Double.parseDouble` alone takes: spaces around it, `NaN`,
-//!   `Infinity`, hexadecimal and a type suffix such as `1d`;
+//! - `ELT` with an index that is not an INT and points at a value (Flink's
+//!   `EltFunction` casts it to `Integer`), or a constant index other than a
+//!   literal;
 //! - `IS_ALPHA`, `IS_DIGIT` and `IS_DECIMAL` of text with a character of the
 //!   Basic Multilingual Plane outside ASCII, which needs Java's Unicode
 //!   tables;
@@ -377,9 +385,7 @@ fn result_type(
 /// The type of `IS_ALPHA`, `IS_DIGIT` or `IS_DECIMAL`.
 ///
 /// `FlinkSqlOperatorTable`: each takes CHARACTER or NUMERIC, with the type
-/// `ReturnTypes.BOOLEAN`. `IS_DECIMAL` of a DECIMAL gets a `DecimalData`,
-/// which `SqlFunctionUtils.isDecimal` does not take for a number: not
-/// supported until a recorded case shows it.
+/// `ReturnTypes.BOOLEAN`.
 fn is_kind_type(
     function: StringExtraFunction,
     types: &[SqlType],
@@ -397,13 +403,6 @@ fn is_kind_type(
         return Err(Error::invalid(
             span,
             format!("argument 1 of {name} must be a string or a number, not {t}"),
-        ));
-    }
-    if function == StringExtraFunction::IsDecimal && matches!(t, SqlType::Decimal { .. }) {
-        return Err(Error::not_supported(
-            span,
-            "IS_DECIMAL of a DECIMAL: Flink's isDecimal gets a DecimalData, which it does not \
-             take for a number, and that is not checked yet",
         ));
     }
     Ok(SqlType::Boolean)
@@ -455,9 +454,9 @@ fn java_check(name: &str, java_checked: bool, span: Span) -> Result<(), Error> {
 /// `LogicalTypeMerging.findCommonType` of the others: CHAR(n) if all are
 /// CHAR(n), else VARCHAR of the longest.
 ///
-/// `EltFunction` gets the index as a `Number` and casts it to `int`, which
-/// works only for an `Integer`: an index that is not an INT is not
-/// supported. A constant index other than a literal is not either, since
+/// `EltFunction` gets the index as a `Number` and casts it to `int` only
+/// when it points at a value, which works only for an `Integer` (see
+/// [`elt`]). A constant index other than a literal is not supported, since
 /// Flink rejects it when it is a negative literal after planning.
 fn elt_type(args: &[TypedExpr], span: Span) -> Result<SqlType, Error> {
     let name = StringExtraFunction::Elt.name();
@@ -468,16 +467,6 @@ fn elt_type(args: &[TypedExpr], span: Span) -> Result<SqlType, Error> {
             span,
             format!(
                 "argument 1 of ELT must be an integer, not {}",
-                index.data_type
-            ),
-        ));
-    }
-    if index.data_type != SqlType::Int {
-        return Err(Error::not_supported(
-            span,
-            format!(
-                "ELT with a {} index: Flink's EltFunction casts the index to an Integer, and \
-                 what it does with another type is not checked yet",
                 index.data_type
             ),
         ));
@@ -584,7 +573,7 @@ fn compute(
         StringExtraFunction::Translate => {
             return Ok(translate(at(0), at(1), at(2)));
         }
-        StringExtraFunction::Elt => return Ok(elt(values)),
+        StringExtraFunction::Elt => return elt(types[0], values),
         StringExtraFunction::IsAlpha
         | StringExtraFunction::IsDigit
         | StringExtraFunction::IsDecimal => {
@@ -603,7 +592,7 @@ fn compute(
     let s = text(at(0));
     match function {
         StringExtraFunction::Lpad | StringExtraFunction::Rpad => {
-            pad(function, s, int(at(1)), text(at(2))).and_then(string)
+            pad(function, s, int(at(1)), text(at(2))).map(|s| s.map(Value::String))
         }
         StringExtraFunction::Repeat => repeat(s, int(at(1))).and_then(string),
         StringExtraFunction::Replace => replace(s, text(at(1)), text(at(2))).and_then(string),
@@ -611,8 +600,8 @@ fn compute(
         StringExtraFunction::SplitIndex => {
             split_index(s, at(1), int(at(2))).map(|token| token.map(Value::String))
         }
-        StringExtraFunction::Ascii => ascii(s).map(|n| Some(Value::Integer(n))),
-        StringExtraFunction::Chr => chr(int(at(0))).and_then(string),
+        StringExtraFunction::Ascii => Ok(Some(Value::Integer(ascii(s)))),
+        StringExtraFunction::Chr => string(chr(int(at(0)))),
         StringExtraFunction::StartsWith => Ok(Some(Value::Boolean(s.starts_with(text(at(1)))))),
         StringExtraFunction::EndsWith => Ok(Some(Value::Boolean(s.ends_with(text(at(1)))))),
         StringExtraFunction::ParseUrl => {
@@ -651,24 +640,19 @@ fn check_size(function: StringExtraFunction, units: u128) -> Result<(), EvalErro
 /// `SqlFunctionUtils.lpad` and `rpad`, in code points. `s` is cut to
 /// `length` code points, and the pad, repeated and cut, fills the rest on
 /// the left (`LPAD`) or the right (`RPAD`). A length of 0 gives the empty
-/// string.
+/// string; a negative length or an empty pad gives `NULL`.
 ///
 /// # Errors
 ///
-/// A negative length or an empty pad, where Flink gives `NULL` (also when
-/// the type is NOT NULL), which is not checked yet; and a result past
-/// [`MAX_RESULT`].
+/// A result past [`MAX_RESULT`].
 fn pad(
     function: StringExtraFunction,
     s: &str,
     length: i64,
     pad: &str,
-) -> Result<String, EvalError> {
+) -> Result<Option<String>, EvalError> {
     if length < 0 || pad.is_empty() {
-        return Err(EvalError::not_supported(format!(
-            "{function} with a negative length or an empty pad: Flink gives NULL, which is not \
-             checked yet"
-        )));
+        return Ok(None);
     }
     check_size(function, u128::from(length.unsigned_abs()))?;
     // At most MAX_RESULT.
@@ -679,11 +663,11 @@ fn pad(
         .cycle()
         .take(length - base.chars().count())
         .collect();
-    Ok(if function == StringExtraFunction::Lpad {
+    Ok(Some(if function == StringExtraFunction::Lpad {
         fill + &base
     } else {
         base + &fill
-    })
+    }))
 }
 
 /// `REPEAT(s, n)`: Flink's `EncodingUtils.repeat`, the empty string for
@@ -787,47 +771,52 @@ fn split_index(
 }
 
 /// `ASCII(s)`: Flink's `StringCallGen.generateAscii`, the first UTF-8
-/// byte, and 0 for the empty string.
-///
-/// # Errors
-///
-/// A string that starts with a character outside ASCII: Flink gives the
-/// byte as a signed (negative) number, which is not checked yet.
-fn ascii(s: &str) -> Result<i64, EvalError> {
-    match s.bytes().next() {
-        None => Ok(0),
-        Some(b) if b.is_ascii() => Ok(i64::from(b)),
-        Some(_) => Err(EvalError::not_supported(
-            "ASCII of a string that starts with a character outside ASCII: Flink gives a \
-             negative number, which is not checked yet",
-        )),
-    }
+/// byte as a Java `byte`, which is signed: a character outside ASCII gives
+/// a negative number. 0 for the empty string.
+fn ascii(s: &str) -> i64 {
+    s.bytes()
+        .next()
+        .map_or(0, |b| i64::from(i8::from_ne_bytes([b])))
 }
 
 /// `CHR(n)`: Flink's `SqlFunctionUtils.chr`, the character whose code is
-/// `n` modulo 256 (as documented): from U+0000 to U+00FF.
+/// `n` modulo 256 (as documented): from U+0000 to U+00FF. The empty string
+/// for a negative `n`.
+fn chr(n: i64) -> String {
+    if n < 0 {
+        return String::new();
+    }
+    char::from(n.to_le_bytes()[0]).to_string()
+}
+
+/// `ELT(index, e1, ...)` with an index of type `index_type`: Flink's
+/// `EltFunction`, the value at `index` (from 1), or `NULL` if the index is
+/// `NULL` or outside the values.
 ///
 /// # Errors
 ///
-/// A negative `n`, where Flink gives the empty string, which is not
-/// checked yet.
-fn chr(n: i64) -> Result<String, EvalError> {
-    if n < 0 {
+/// An index that is not an INT and points at a value: `EltFunction` casts
+/// it to an `Integer` then, which fails for a `Long`, `Short` or `Byte`,
+/// and that is not checked yet.
+fn elt(index_type: SqlType, values: &[Option<&Value>]) -> Result<Option<Value>, EvalError> {
+    let Some(index) = values.first().copied().flatten() else {
+        return Ok(None);
+    };
+    let index = int(Some(index));
+    let Some(value) = usize::try_from(index)
+        .ok()
+        .and_then(|index| index.checked_sub(1))
+        .and_then(|index| values.get(1..)?.get(index))
+    else {
+        return Ok(None);
+    };
+    if index_type != SqlType::Int {
         return Err(EvalError::not_supported(format!(
-            "CHR({n}): Flink gives the empty string for a negative number, which is not \
-             checked yet"
+            "ELT with the {index_type} index {index}: Flink's EltFunction casts it to an \
+             Integer, which is not checked yet"
         )));
     }
-    Ok(char::from(n.to_le_bytes()[0]).to_string())
-}
-
-/// `ELT(index, e1, ...)`: Flink's `EltFunction`, the value at `index`
-/// (from 1), or `NULL` if the index is `NULL` or outside the values.
-fn elt(values: &[Option<&Value>]) -> Option<Value> {
-    let index = values.first().copied().flatten()?;
-    let index = usize::try_from(int(Some(index))).ok()?;
-    let value = values.get(1..)?.get(index.checked_sub(1)?)?;
-    value.cloned()
+    Ok(value.cloned())
 }
 
 /// `IS_ALPHA`, `IS_DIGIT` or `IS_DECIMAL` of `value` of type `data_type`:
@@ -838,13 +827,14 @@ fn elt(values: &[Option<&Value>]) -> Option<Value> {
 /// `StringUtils.isAlpha`) and `IS_DIGIT` (`StringUtils.isNumeric`) check
 /// that each UTF-16 unit is a letter or a digit; `IS_DECIMAL` that Java's
 /// `Integer.parseInt`, `Long.parseLong` or `Double.parseDouble` reads it.
-/// For a number: `IS_ALPHA` is FALSE, `IS_DIGIT` TRUE for an integer type,
-/// and `IS_DECIMAL` TRUE.
+/// For a number, `NULL` too (Flink's generated code passes a default value
+/// of the type then): `IS_ALPHA` is FALSE, `IS_DIGIT` TRUE for an integer
+/// type, and `IS_DECIMAL` TRUE except for a DECIMAL, which comes as a
+/// `DecimalData` that `isDecimal` does not take for a number.
 ///
 /// # Errors
 ///
-/// A `NULL` number for `IS_DIGIT` and `IS_DECIMAL`, and the text forms
-/// that the module documentation lists, which are not checked yet.
+/// Text with a character of the Basic Multilingual Plane outside ASCII.
 fn is_kind(
     function: StringExtraFunction,
     data_type: SqlType,
@@ -861,16 +851,11 @@ fn is_kind(
             _ => is_decimal(s),
         };
     }
-    if function == StringExtraFunction::IsAlpha {
-        return Ok(false);
-    }
-    if value.is_none() {
-        return Err(EvalError::not_supported(format!(
-            "{function} of a NULL number: Flink's generated code passes a default value then, \
-             which is not checked yet"
-        )));
-    }
-    Ok(function == StringExtraFunction::IsDecimal || rules::is_integer(data_type))
+    Ok(match function {
+        StringExtraFunction::IsAlpha => false,
+        StringExtraFunction::IsDigit => rules::is_integer(data_type),
+        _ => !matches!(data_type, SqlType::Decimal { .. }),
+    })
 }
 
 /// Whether `s` is not empty and each of its UTF-16 units passes Java's
@@ -914,26 +899,19 @@ fn outside_ascii(function: StringExtraFunction) -> EvalError {
 }
 
 /// `IS_DECIMAL` of the string `s`: whether Java's `Integer.parseInt`,
-/// `Long.parseLong` or `Double.parseDouble` reads it.
-///
-/// racewater takes ASCII text in the forms all three read alike: an
-/// optional sign, then digits with an optional point, or a point and
-/// digits, then an optional exponent (`1`, `-2.5`, `.5`, `1.`, `1e-3`).
-/// Text in no form that `Double.parseDouble`'s documentation lists is
-/// FALSE.
+/// `Long.parseLong` or `Double.parseDouble` reads it. For ASCII text the
+/// first two read a part of what the third reads, so this is the grammar
+/// that the documentation of Java's `Double.valueOf` gives: after removing
+/// what `String.trim` removes, an optional sign, then `NaN`, `Infinity`, a
+/// decimal number (`1`, `-2.5`, `.5`, `1.`, `1e-3`) or a hexadecimal one
+/// with a binary exponent (`0x1p3`, `0x.8P-1`), the two last with an
+/// optional type suffix (`f`, `F`, `d` or `D`).
 ///
 /// # Errors
 ///
-/// Text that only `Double.parseDouble` reads, as the module documentation
-/// lists, and text with a character of the Basic Multilingual Plane outside
-/// ASCII (`Integer.parseInt` reads digits of other scripts).
+/// Text with a character of the Basic Multilingual Plane outside ASCII
+/// (`Integer.parseInt` reads digits of other scripts).
 fn is_decimal(s: &str) -> Result<bool, EvalError> {
-    let quirk = || {
-        Err(EvalError::not_supported(format!(
-            "IS_DECIMAL of {s:?}: only Java's Double.parseDouble reads it, which is not \
-             checked yet"
-        )))
-    };
     if !s.is_ascii() {
         // Java's parsers read ASCII signs, points and letters only, and a
         // surrogate unit is no digit.
@@ -943,22 +921,35 @@ fn is_decimal(s: &str) -> Result<bool, EvalError> {
         return Err(outside_ascii(StringExtraFunction::IsDecimal));
     }
     // Double.parseDouble removes what String.trim removes.
-    if s.trim_matches(|c: char| c <= ' ') != s {
-        return quirk();
-    }
-    let body = s.strip_prefix(['+', '-']).unwrap_or(s);
-    if body == "NaN" || body == "Infinity" || body.starts_with("0x") || body.starts_with("0X") {
-        return quirk();
-    }
-    if plain_number(body) {
+    let trimmed = s.trim_matches(|c: char| c <= ' ');
+    let body = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
+    if body == "NaN" || body == "Infinity" {
         return Ok(true);
     }
-    if let Some(number) = body.strip_suffix(['f', 'F', 'd', 'D'])
-        && plain_number(number)
-    {
-        return quirk();
+    let number = body.strip_suffix(['f', 'F', 'd', 'D']).unwrap_or(body);
+    Ok(plain_number(number) || hex_number(number))
+}
+
+/// Whether `s` is a hexadecimal number of Java's grammar: `0x` or `0X`, hex
+/// digits with an optional point, or a point and hex digits, then a binary
+/// exponent: `p` or `P`, an optional sign and decimal digits.
+fn hex_number(s: &str) -> bool {
+    let Some(s) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) else {
+        return false;
+    };
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_hexdigit).count();
+    let whole = digits(s);
+    let mut rest = &s[whole..];
+    let mut fraction = 0;
+    if let Some(after) = rest.strip_prefix('.') {
+        fraction = digits(after);
+        rest = &after[fraction..];
     }
-    Ok(false)
+    let Some(exponent) = rest.strip_prefix(['p', 'P']) else {
+        return false;
+    };
+    let exponent = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+    whole + fraction > 0 && !exponent.is_empty() && exponent.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Whether `s` is digits with an optional point, or a point and digits,

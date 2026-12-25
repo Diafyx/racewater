@@ -1,8 +1,8 @@
 -- IS_DECIMAL of text that only Java's Double.parseDouble reads (spaces
 -- around it, NaN, a d suffix, a hexadecimal float) and of a DECIMAL,
--- IS_DIGIT of a NULL number, and IS_ALPHA and IS_DIGIT of letters and
--- digits outside ASCII. racewater rejects them until this recording shows
--- what the job prints.
+-- and IS_DIGIT of a NULL number. racewater copies what this recording
+-- shows. IS_ALPHA and IS_DIGIT of letters and digits outside ASCII are in
+-- string_is_unicode.
 CREATE TABLE source (
   s STRING,
   i INT
@@ -23,9 +23,7 @@ CREATE TABLE sink (
   decimal_suffix BOOLEAN,
   decimal_hex BOOLEAN,
   decimal_of_decimal BOOLEAN,
-  digit_null BOOLEAN,
-  alpha_latin1 BOOLEAN,
-  digit_arabic BOOLEAN
+  digit_null BOOLEAN
 ) WITH (
   'connector' = 'print'
 );
@@ -38,7 +36,5 @@ SELECT
   IS_DECIMAL(CONCAT(s, 'd')),
   IS_DECIMAL(CONCAT('0x1p', s)),
   IS_DECIMAL(CAST(i AS DECIMAL(5, 2))),
-  IS_DIGIT(NULLIF(i, 2)),
-  IS_ALPHA(CONCAT('é', TRANSLATE(s, '123', 'abc'))),
-  IS_DIGIT(CONCAT('٣', s))
+  IS_DIGIT(NULLIF(i, 2))
 FROM source;

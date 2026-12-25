@@ -1,7 +1,7 @@
 -- PARSE_URL of each part of a plain http URL, a query value by key (NULL
 -- for a missing key), a part name in lower case (NULL) and a missing user
--- (NULL). racewater runs it once the Java results in
--- crates/functions/src/string_extras/java17.txt are recorded.
+-- (NULL). No sink column is named after a part: REF and other
+-- part names are SQL keywords in Flink.
 CREATE TABLE source (
   s STRING,
   i INT
@@ -17,18 +17,18 @@ CREATE TABLE source (
 
 CREATE TABLE sink (
   s STRING,
-  host STRING,
-  path STRING,
-  query STRING,
-  ref STRING,
-  protocol STRING,
-  file STRING,
-  authority STRING,
-  userinfo STRING,
+  part_host STRING,
+  part_path STRING,
+  part_query STRING,
+  part_ref STRING,
+  part_protocol STRING,
+  part_file STRING,
+  part_authority STRING,
+  part_userinfo STRING,
   userinfo_missing STRING,
   query_key STRING,
   query_missing STRING,
-  part_lower STRING
+  part_name_lower STRING
 ) WITH (
   'connector' = 'print'
 );
