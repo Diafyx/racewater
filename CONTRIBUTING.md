@@ -102,6 +102,10 @@ versions if a local result differs from CI.
   produced for them, recorded in CI and never written by hand. See
   `compat/cases/README.md` for the format and how to record a new case.
 - `fuzz/` holds the cargo-fuzz target of the parser. See [Fuzzing](#fuzzing).
+- `compat/floats/` holds FLOAT and DOUBLE values and the text Java 17, the
+  Java of the Flink image, writes for them, made in CI by the `java-floats`
+  job. racewater prints a value only where its text is known to match
+  Java's, and stops the job otherwise. See `compat/floats/README.md`.
 - **Flaky tests** are never retried silently: the test runner has no retries.
   Open an issue with the `flaky` label, and quarantine the test with
   `#[ignore = "flaky, see #N"]` until it is fixed.
