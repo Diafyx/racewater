@@ -8,6 +8,8 @@ folder holds the Flink setup that CI uses.
   task slot. Every Flink check in CI uses this image. Changing it means
   recording every expected file again.
 - `ParseSamples.java` parses SQL files with Flink's own SQL parser.
+- `MathResults.java` prints what Java's Math gives for Flink's floating
+  point math functions. See `compat/math/README.md`.
 - `record.sh` runs the cases in `compat/cases/` on the cluster and writes
   their expected results, and `init.sql` holds the SQL client settings it
   uses. See `compat/cases/README.md`.

@@ -20,6 +20,10 @@ arrow-array = { version = "60.1", default-features = false }
 arrow-schema = { version = "60.1", default-features = false }
 # The crates choose their features: the probe needs only `std`.
 sqlparser = { version = "0.64.0", default-features = false }
+# Java's StrictMath follows fdlibm, and so does this port of FreeBSD's math
+# library: the floating point math functions use it, so their results do
+# not depend on the platform's math library. Arrow already brings it in.
+libm = "0.2.16"
 # A workspace crate that another one uses goes here as
 # `name = { version = "<workspace version>", path = "crates/<dir>" }`.
 # Publishing needs the `version`; release-please bumps it.

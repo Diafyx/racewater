@@ -8,7 +8,7 @@ use crate::expr::{ExprKind, TypedExpr, Value};
 
 /// The expression in one line: `$i` for column `i` of the input, every
 /// operator in parentheses, as in `(($0 + 1) > 10)`, `CAST(x AS T)`,
-/// `NULLIF(a, b)`, and `CAST(NULL AS T)` for a `NULL` literal. A string is
+/// `NULLIF(a, b)`, `ROUND(a, b)` and the other math functions, and `CAST(NULL AS T)` for a `NULL` literal. A string is
 /// in single quotes, with `''` for a quote; a DECIMAL has its scale.
 impl fmt::Display for TypedExpr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -28,6 +28,7 @@ impl fmt::Display for TypedExpr {
             }
             ExprKind::Cast(e) => write!(f, "CAST({e} AS {})", self.data_type),
             ExprKind::NullIf(left, right) => write!(f, "NULLIF({left}, {right})"),
+            ExprKind::Math { function, args } => crate::math::write_call(f, *function, args),
         }
     }
 }

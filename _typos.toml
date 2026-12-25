@@ -1,2 +1,9 @@
 [files]
-extend-exclude = ["CHANGELOG.md", "Cargo.lock", "LICENSE", "package-lock.json"]
+extend-exclude = [
+  "CHANGELOG.md",
+  "Cargo.lock",
+  "LICENSE",
+  "package-lock.json",
+  # Bits in hexadecimal, made by CI (compat/math/README.md).
+  "compat/math/java17.txt",
+]

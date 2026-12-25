@@ -730,7 +730,6 @@ fn function_syntax_is_not_supported_until_its_family_lands() {
         ("OVERLAY(v PLACING 'x' FROM 1)", "OVERLAY", 24),
         ("v || c", "||", 24),
         ("TRY_CAST(v AS INT)", "TRY_CAST", 24),
-        ("CEIL(d)", "the function CEIL", 24),
         ("SUBSTR(v, 1)", "the function SUBSTR", 24),
         // Inside another expression, the error points at the form.
         ("1 + CASE WHEN b THEN 1 END", "CASE", 28),

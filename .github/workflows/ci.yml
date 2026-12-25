@@ -59,6 +59,7 @@ jobs:
       deny: ${{ steps.select.outputs.deny }}
       flink-syntax: ${{ steps.select.outputs.flink-syntax }}
       flink-cases: ${{ steps.select.outputs.flink-cases }}
+      java-math: ${{ steps.select.outputs.java-math }}
       test-matrix: ${{ steps.select.outputs.test-matrix }}
       allowed-skips: ${{ steps.select.outputs.allowed-skips }}
     steps:
@@ -331,6 +332,55 @@ jobs:
           path: compat/cases/*/expected.txt
           retention-days: 14
 
+  # Runs compat/flink/MathResults.java with the Java of the pinned Flink
+  # image: what java.lang.Math gives for Flink's floating point math
+  # functions on many inputs, as bits. Fails if the output differs from
+  # compat/math/java17.txt, and uploads it as the java-math artifact. See
+  # compat/math/README.md.
+  java-math:
+    name: java-math
+    needs: changes
+    if: needs.changes.outputs.java-math == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The image has a Java runtime only, so the runner's Java 17 compiles
+      # MathResults.java first. The results come from the image's Java, the
+      # Java that Flink runs on.
+      - name: Compute the results with the Java of the Flink image
+        run: |
+          image=$(docker compose --file compat/flink/compose.yaml config --images | sort -u)
+          if [[ $(wc -l <<< "$image") -ne 1 ]]; then
+            echo "::error::compat/flink/compose.yaml must use exactly one image, found: $image"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/classes" "$RUNNER_TEMP/java-math"
+          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" compat/flink/MathResults.java
+          docker run --rm --entrypoint java "$image" -version
+          docker run --rm --entrypoint java \
+            -v "$RUNNER_TEMP/classes:/classes:ro" \
+            "$image" -cp /classes MathResults \
+            > "$RUNNER_TEMP/java-math/java17.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: java-math
+          path: ${{ runner.temp }}/java-math/java17.txt
+          retention-days: 14
+      - name: Compare with compat/math/java17.txt
+        run: |
+          if [[ ! -f compat/math/java17.txt ]]; then
+            echo "::error::compat/math/java17.txt is missing: commit java17.txt from the java-math artifact of this run"
+            exit 1
+          fi
+          if ! diff -q compat/math/java17.txt "$RUNNER_TEMP/java-math/java17.txt"; then
+            diff -u compat/math/java17.txt "$RUNNER_TEMP/java-math/java17.txt" | head -n 100
+            echo "::error::Java gives other results than compat/math/java17.txt: commit java17.txt from the java-math artifact of this run"
+            exit 1
+          fi
+
   # Sets exactly one size/* label and fails a size/XXL pull request whose
   # "Why is this PR large?" section is empty.
   pr-size:
@@ -379,7 +429,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, lint, test, coverage, deny, flink-syntax, flink-cases, pr-size]
+    needs: [changes, lint, test, coverage, deny, flink-syntax, flink-cases, java-math, pr-size]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -23,7 +23,8 @@
 //! Supported: column references; literals; `+ - * / %` and unary `-`;
 //! `= <> < <= > >=`; `AND`, `OR`, `NOT`; `IS [NOT] NULL`; `NULLIF`; and `CAST`
 //! between BOOLEAN, TINYINT, SMALLINT, INT, BIGINT, FLOAT, DOUBLE, DECIMAL,
-//! CHAR and VARCHAR.
+//! CHAR and VARCHAR; and the math functions of [`MathFunction`], with
+//! `MOD`, `PI()` and `E()`.
 //!
 //! The parser also reads the special syntax of Flink's other built-in
 //! functions (`CASE`, `LIKE`, `SIMILAR TO`, `IN`, `BETWEEN`,
@@ -38,8 +39,10 @@ mod error;
 mod eval;
 mod expr;
 mod java;
+mod math;
 pub mod rules;
 
 pub use error::{EvalError, EvalErrorKind};
 pub use eval::evaluate;
 pub use expr::{ColumnLookup, Columns, ExprKind, TypedExpr, Value, bind};
+pub use math::MathFunction;
