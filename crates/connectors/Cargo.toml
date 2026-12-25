@@ -13,6 +13,7 @@ categories.workspace = true
 [dependencies]
 arrow-array.workspace = true
 arrow-schema.workspace = true
+racewater-functions.workspace = true
 
 [lints]
 workspace = true

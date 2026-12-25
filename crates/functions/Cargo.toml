@@ -1,0 +1,19 @@
+[package]
+name = "racewater-functions"
+description = "Flink SQL expressions of racewater: result types and evaluation on Arrow arrays, with Flink's exact rules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+arrow-array.workspace = true
+arrow-schema.workspace = true
+racewater-sql.workspace = true
+
+[lints]
+workspace = true

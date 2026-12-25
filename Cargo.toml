@@ -24,6 +24,7 @@ sqlparser = { version = "0.64.0", default-features = false }
 # `name = { version = "<workspace version>", path = "crates/<dir>" }`.
 # Publishing needs the `version`; release-please bumps it.
 racewater-sql = { version = "0.0.0", path = "crates/sql" }
+racewater-functions = { version = "0.0.0", path = "crates/functions" }
 
 # CI turns every warning into an error (`-D warnings`), so these levels stay
 # at `warn` and local work is never blocked halfway through an edit.

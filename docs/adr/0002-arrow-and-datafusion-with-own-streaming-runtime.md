@@ -1,6 +1,6 @@
 # 2. Apache Arrow and DataFusion, with our own streaming runtime
 
-- Status: accepted
+- Status: accepted, amended 2026-12-24
 - Date: 2026-12-08
 
 ## Context
@@ -65,3 +65,14 @@ Option C.
 - Behaviour that differs from Flink, such as `NULL` handling, casts, decimal
   rounding and string edge cases, is found by the compatibility tests and
   fixed in `functions`, never left to DataFusion's defaults.
+
+## Amendment, 2026-12-24
+
+- The operators of v0.1.0 (arithmetic, comparisons, `AND`, `OR`, `NOT`,
+  `IS NULL`, `NULLIF` and `CAST`) are computed by racewater's own kernels on
+  Arrow arrays, in the `functions` crate, not by DataFusion. Flink's rules
+  differ from DataFusion's in too many places there: integers wrap around on
+  overflow, DECIMAL results have Flink's precision and scale, round half up
+  and are `NULL` on overflow, and casts follow Java.
+- DataFusion is brought in where it behaves like Flink. The compatibility
+  tests still decide which.

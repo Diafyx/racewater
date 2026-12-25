@@ -355,6 +355,16 @@ version = "0.0.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
+ "racewater-functions",
+]
+
+[[package]]
+name = "racewater-functions"
+version = "0.0.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "racewater-sql",
 ]
 
 [[package]]

@@ -1,0 +1,35 @@
+//! The Flink SQL expressions of racewater, with Flink 2.3.1's exact rules.
+//!
+//! [`bind`] turns an expression of the syntax tree into a [`TypedExpr`]:
+//! columns become indexes, literals get Flink's types, and each operator
+//! gets its result type from [`rules`], or an error. An error says either
+//! that Flink rejects the expression too, or that racewater does not follow
+//! Flink there yet; nothing that racewater cannot compute as Flink does
+//! gets through.
+//!
+//! [`evaluate`] computes a [`TypedExpr`] over an Arrow record batch. The
+//! kernels are racewater's own, because Flink's rules differ from other
+//! engines': integers wrap around on overflow, `/` of integers truncates,
+//! DECIMAL results round half up and are `NULL` on overflow, and casts
+//! follow Java. FLOAT and DOUBLE get text (in a cast to a string, or in a
+//! cast to DECIMAL, which goes through Java's text) only where racewater's
+//! text is known to be Java 17's: 0.001 <= |x| < 10^7, zeros, NaN and the
+//! infinities, but not a value exactly halfway between two shortest digit
+//! strings. Other values stop with an error rather than give text that may
+//! differ. [`java`] gives this text, which the print sink uses too.
+//!
+//! Supported: column references; literals; `+ - * / %` and unary `-`;
+//! `= <> < <= > >=`; `AND`, `OR`, `NOT`; `IS [NOT] NULL`; `NULLIF`; and `CAST`
+//! between BOOLEAN, TINYINT, SMALLINT, INT, BIGINT, FLOAT, DOUBLE, DECIMAL,
+//! CHAR and VARCHAR.
+
+mod decimal;
+mod error;
+mod eval;
+mod expr;
+pub mod java;
+pub mod rules;
+
+pub use error::{EvalError, EvalErrorKind};
+pub use eval::evaluate;
+pub use expr::{ColumnLookup, Columns, ExprKind, TypedExpr, Value, bind};

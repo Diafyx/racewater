@@ -30,7 +30,8 @@ pub enum ErrorKind {
 
 impl Error {
     /// An error at `span` with the part that is not supported.
-    pub(crate) fn not_supported(span: Span, message: impl Into<String>) -> Self {
+    #[must_use]
+    pub fn not_supported(span: Span, message: impl Into<String>) -> Self {
         Self {
             kind: ErrorKind::NotSupported,
             span,
@@ -39,7 +40,8 @@ impl Error {
     }
 
     /// An error at `span` for SQL that Flink rejects too.
-    pub(crate) fn invalid(span: Span, message: impl Into<String>) -> Self {
+    #[must_use]
+    pub fn invalid(span: Span, message: impl Into<String>) -> Self {
         Self {
             kind: ErrorKind::Invalid,
             span,

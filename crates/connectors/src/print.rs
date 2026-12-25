@@ -33,8 +33,11 @@ use arrow_array::types::{
 use arrow_array::{Array, RecordBatch};
 use arrow_schema::{DataType, Schema};
 
+use racewater_functions::java::{
+    NoText, decimal_to_string, double_to_string, exact_decimal, float_to_string,
+};
+
 use crate::Error;
-use crate::java::{decimal_to_string, double_to_string, float_to_string};
 use crate::options::{Options, flink_type};
 
 /// The kind of change a row is, which the print sink writes before it.
@@ -248,11 +251,14 @@ fn value(column: &dyn Array, name: &str, row: usize) -> Result<String, Error> {
         DataType::Int64 => column.as_primitive::<Int64Type>().value(row).to_string(),
         DataType::Float32 => {
             let value = column.as_primitive::<Float32Type>().value(row);
-            float_to_string(value).ok_or_else(|| unprintable("FLOAT", value, name))?
+            float_to_string(value).map_err(|why| {
+                unprintable("FLOAT", why, f64::from(value), &format!("{value:e}"), name)
+            })?
         }
         DataType::Float64 => {
             let value = column.as_primitive::<Float64Type>().value(row);
-            double_to_string(value).ok_or_else(|| unprintable("DOUBLE", value, name))?
+            double_to_string(value)
+                .map_err(|why| unprintable("DOUBLE", why, value, &format!("{value:e}"), name))?
         }
         DataType::Decimal128(_, scale) => {
             decimal_to_string(column.as_primitive::<Decimal128Type>().value(row), *scale)
@@ -263,10 +269,16 @@ fn value(column: &dyn Array, name: &str, row: usize) -> Result<String, Error> {
     Ok(text)
 }
 
-/// The error for a FLOAT or DOUBLE value that racewater does not print.
-fn unprintable(type_name: &str, value: impl std::fmt::LowerExp, name: &str) -> Error {
+/// The error for a FLOAT or DOUBLE value that racewater does not print:
+/// an exact tie is named with its exact decimal value, any other value with
+/// `scientific`, its shortest digits in `{:e}` form.
+fn unprintable(type_name: &str, why: NoText, value: f64, scientific: &str, name: &str) -> Error {
+    let value = match why {
+        NoText::ExactTie => exact_decimal(value),
+        NoText::OutsidePlainRange => scientific.to_owned(),
+    };
     Error::not_supported(format!(
-        "printing the {type_name} value {value:e} of the column '{name}': racewater prints \
+        "printing the {type_name} value {value} of the column '{name}': racewater prints \
          FLOAT and DOUBLE values exactly as Flink does only for 0, NaN, the infinities and \
          absolute values from 0.001 up to below 10000000 that do not lie exactly halfway \
          between two shortest digit strings"
@@ -389,15 +401,15 @@ mod tests {
                       10000000 that do not lie exactly halfway between two shortest digit \
                       strings";
         // 8388608.0009765625 lies halfway between 8388608.000976562 and
-        // 8388608.000976563; the error names it with Rust's shortest digits.
+        // 8388608.000976563; the error names its exact value.
         let tie = 8_388_608.0 + 2.0_f64.powi(-10);
-        let tie_text = format!("{tie:e}");
         let doubles = [
             (below_min_64, "9.999999999999998e-4"),
             (-below_min_64, "-9.999999999999998e-4"),
             (1e7, "1e7"),
             (-1e7, "-1e7"),
-            (tie, tie_text.as_str()),
+            (tie, "8388608.0009765625"),
+            (-tie, "-8388608.0009765625"),
         ];
         for (value, text) in doubles {
             let batch = batch(vec![Arc::new(Float64Array::from(vec![1.0, value]))]);
@@ -415,7 +427,7 @@ mod tests {
             (-below_min_32, "-9.999999e-4"),
             (1e7, "1e7"),
             (-1e7, "-1e7"),
-            (f32::from_bits(0x48e7_03f4), "4.7311963e5"),
+            (f32::from_bits(0x48e7_03f4), "473119.625"),
         ];
         for (value, text) in floats {
             let batch = batch(vec![
