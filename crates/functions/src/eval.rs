@@ -693,6 +693,7 @@ mod tests {
             Value::Boolean(true)
         );
         assert_eq!(scale(SqlType::Int), 0);
+        assert_eq!(precision(SqlType::Int), 0);
         let float = |op| {
             arithmetic(
                 op,
