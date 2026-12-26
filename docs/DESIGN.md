@@ -230,6 +230,7 @@ The planned crates. Each one is added by the milestone that needs it.
 crates/
   sql/          Flink dialect parser, DDL, catalog
   planner/      logical and physical plans, compatibility checks
+  plan/         the physical plan shared by the planner and the runtime
   runtime/      operators, watermarks, changelog, scheduler
   state/        state backends, checkpoints
   connectors/   datagen, print, blackhole, filesystem, kafka

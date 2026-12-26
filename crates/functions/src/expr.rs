@@ -95,16 +95,41 @@ impl TypedExpr {
 
     /// Whether the expression reads no column.
     fn is_constant(&self) -> bool {
+        self.column_refs().next().is_none()
+    }
+
+    /// Each column the expression reads, as its index in the input rows and
+    /// the type the expression gives it, from left to right as written. A
+    /// column read twice comes twice.
+    ///
+    /// A plan checks with it that the input has each column, with that
+    /// type.
+    pub fn column_refs(&self) -> impl Iterator<Item = (usize, SqlType)> + '_ {
+        let mut stack = vec![self];
+        std::iter::from_fn(move || {
+            while let Some(expr) = stack.pop() {
+                if let ExprKind::Column(index) = expr.kind {
+                    return Some((index, expr.data_type));
+                }
+                stack.extend(expr.operands().into_iter().rev());
+            }
+            None
+        })
+    }
+
+    /// The expressions this one computes from, in order.
+    fn operands(&self) -> Vec<&TypedExpr> {
         match &self.kind {
-            ExprKind::Column(_) => false,
-            ExprKind::Literal(_) => true,
-            ExprKind::Negate(e) | ExprKind::Not(e) | ExprKind::Cast(e) => e.is_constant(),
-            ExprKind::IsNull { expr, .. } => expr.is_constant(),
+            ExprKind::Column(_) | ExprKind::Literal(_) => Vec::new(),
+            ExprKind::Negate(e)
+            | ExprKind::Not(e)
+            | ExprKind::Cast(e)
+            | ExprKind::IsNull { expr: e, .. } => vec![e],
             ExprKind::Arithmetic { left, right, .. }
             | ExprKind::Comparison { left, right, .. }
             | ExprKind::And(left, right)
             | ExprKind::Or(left, right)
-            | ExprKind::NullIf(left, right) => left.is_constant() && right.is_constant(),
+            | ExprKind::NullIf(left, right) => vec![left, right],
         }
     }
 }
