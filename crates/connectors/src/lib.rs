@@ -26,7 +26,6 @@
 
 pub mod datagen;
 mod error;
-mod java;
 mod options;
 pub mod print;
 

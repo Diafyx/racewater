@@ -1,18 +1,15 @@
 //! FLOAT and DOUBLE text against Java 17: for each value of
-//! `compat/floats/values.txt`, the print sink writes exactly the text that
-//! `compat/floats/java17.txt` says Java 17 writes, or refuses to print it.
-//! It refuses exactly the values Java writes in scientific notation and the
+//! `compat/floats/values.txt`, racewater gives exactly the text that
+//! `compat/floats/java17.txt` says Java 17 writes, or no text. It gives no
+//! text for exactly the values Java writes in scientific notation and the
 //! values that lie exactly halfway between two shortest digit strings that
-//! both read back as them. See `compat/floats/README.md`.
+//! both read back as them. A cast to a string and the print sink of
+//! racewater-connectors both use this text. See `compat/floats/README.md`.
 
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
 
-use arrow_array::{ArrayRef, Float32Array, Float64Array, RecordBatch};
-use arrow_schema::{DataType, Field, Schema};
-use racewater_connectors::print::{PrintSink, RowKind};
-use racewater_connectors::{Error, ErrorKind};
+use racewater_functions::java::{NoText, double_to_string, float_to_string};
 
 fn read(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -83,31 +80,8 @@ fn is_tie(value: f64, reads_back: impl Fn(&str) -> bool) -> bool {
     })
 }
 
-/// A print sink for one column of `data_type`.
-struct Printer {
-    schema: Arc<Schema>,
-    sink: PrintSink,
-}
-
-impl Printer {
-    fn new(data_type: DataType) -> Self {
-        let schema = Arc::new(Schema::new(vec![Field::new("x", data_type, false)]));
-        let sink =
-            PrintSink::new(&schema, &[("connector", "print")]).unwrap_or_else(|e| panic!("{e}"));
-        Self { schema, sink }
-    }
-
-    /// The printed value, or the error.
-    fn print(&self, column: ArrayRef) -> Result<String, Error> {
-        let batch = RecordBatch::try_new(Arc::clone(&self.schema), vec![column])
-            .unwrap_or_else(|e| panic!("{e}"));
-        let lines = self.sink.format(&batch, RowKind::Insert)?;
-        Ok(lines[0]["+I[".len()..lines[0].len() - 1].to_owned())
-    }
-}
-
 #[test]
-fn float_text_matches_java_17_or_is_refused() {
+fn float_text_matches_java_17_or_is_not_given() {
     let values = read("values.txt");
     let keys: Vec<(&str, &str)> = rows(&values)
         .into_iter()
@@ -132,8 +106,6 @@ fn float_text_matches_java_17_or_is_refused() {
          of the java-floats CI job, see compat/floats/README.md"
     );
 
-    let floats = Printer::new(DataType::Float32);
-    let doubles = Printer::new(DataType::Float64);
     let mut printed = 0;
     let mut float_ties = 0;
     let mut double_ties = 0;
@@ -151,7 +123,7 @@ fn float_text_matches_java_17_or_is_refused() {
                 let tie = abs.is_finite()
                     && abs != 0.0
                     && is_tie(f64::from(abs), |text| text.parse::<f32>() == Ok(abs));
-                (floats.print(Arc::new(Float32Array::from(vec![value]))), tie)
+                (float_to_string(value), tie)
             }
             "d" => {
                 let value = f64::from_bits(
@@ -161,29 +133,27 @@ fn float_text_matches_java_17_or_is_refused() {
                 let tie = abs.is_finite()
                     && abs != 0.0
                     && is_tie(abs, |text| text.parse::<f64>() == Ok(abs));
-                (
-                    doubles.print(Arc::new(Float64Array::from(vec![value]))),
-                    tie,
-                )
+                (double_to_string(value), tie)
             }
             other => panic!("unknown kind {other:?} in java17.txt"),
         };
-        // racewater prints exactly Java's text for a value Java writes
-        // plainly that is no exact tie. It refuses the values Java writes in
-        // scientific notation (with an `E`) and the exact ties in the plain
-        // range, whatever Java writes for them, and no other value.
+        // racewater gives exactly Java's text for a value Java writes
+        // plainly that is no exact tie. It gives no text for the values Java
+        // writes in scientific notation (with an `E`) and the exact ties in
+        // the plain range, whatever Java writes for them, and for no other
+        // value.
         let scientific = java_text.contains('E');
         match ours {
             Ok(text) if text == java_text && !scientific && !tie => printed += 1,
-            Err(error) if scientific && error.kind() == ErrorKind::NotSupported => {}
-            Err(error) if tie && error.kind() == ErrorKind::NotSupported => match kind {
+            Err(NoText::OutsidePlainRange) if scientific => {}
+            Err(NoText::ExactTie) if tie => match kind {
                 "f" => float_ties += 1,
                 _ => double_ties += 1,
             },
-            Ok(text) => problems.push(format!("{kind} {hex}: Java {java_text}, racewater {text}")),
-            Err(error) => {
-                problems.push(format!("{kind} {hex}: Java {java_text}, racewater {error}"));
+            Ok(text) => {
+                problems.push(format!("{kind} {hex}: Java {java_text}, racewater {text}"));
             }
+            Err(why) => problems.push(format!("{kind} {hex}: Java {java_text}, racewater {why:?}")),
         }
     }
     assert!(
@@ -192,7 +162,7 @@ fn float_text_matches_java_17_or_is_refused() {
         problems.len(),
         problems.join("\n")
     );
-    assert!(printed > 1000, "only {printed} values are printed");
+    assert!(printed > 1000, "only {printed} values get text");
     // Counted with exact arithmetic for the current values.txt. FLOAT:
     // Java and Rust pick the same string for 120 of the ties and another
     // one for 112. DOUBLE: the 21 ties added on purpose at the end of

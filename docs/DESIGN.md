@@ -114,9 +114,13 @@ Flink version and move to the next on purpose, never by accident.
   watermarks, changelogs, state and checkpoints, so the streaming runtime is
   our own.
 - DataFusion's functions do not always behave like Flink's (nulls, casts,
-  decimals, string edge cases). The `functions` crate uses DataFusion's where
-  the behaviour is the same and replaces them where it is not. The
-  compatibility tests decide which.
+  decimals, string edge cases). For the v0.1.0 operators (arithmetic,
+  comparisons, logic and `CAST`) Flink's rules differ in many places:
+  integers wrap around on overflow, DECIMAL results round half up and are
+  `NULL` on overflow, and casts follow Java. So the `functions` crate
+  computes them with its own kernels on Arrow arrays. DataFusion's functions
+  can come in later where they behave the same; the compatibility tests
+  decide which.
 
 ### 5.2 Parser
 
