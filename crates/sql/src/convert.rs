@@ -1228,15 +1228,21 @@ mod tests {
     use super::{data_type, expr, ident, object_name, statement, table_option};
     use crate::dialect::FlinkDialect;
     use crate::span::{Location, Span};
+    use crate::tokens::Tokens;
 
     const SPAN: Span = Span::new(Location::new(1, 1), Location::new(1, 1));
+
+    /// No tokens: every span falls back to the one given.
+    fn none() -> Tokens {
+        Tokens::new(&[])
+    }
 
     fn parsed(sql: &str) -> sp::Statement {
         Parser::parse_sql(&FlinkDialect, sql).unwrap().remove(0)
     }
 
     fn rejected(statement: &sp::Statement) -> String {
-        super::statement(statement, SPAN)
+        super::statement(statement, SPAN, &none())
             .unwrap_err()
             .message()
             .to_owned()
@@ -1281,7 +1287,7 @@ mod tests {
             sp::Ident::with_quote('"', "a"),
         ]);
         assert_eq!(
-            expr(&compound, SPAN).unwrap_err().message(),
+            expr(&compound, SPAN, &none()).unwrap_err().message(),
             "the name \"a\""
         );
     }
@@ -1382,7 +1388,7 @@ mod tests {
             op: sp::UnaryOperator::BitwiseNot,
             expr: Box::new(sp::Expr::Identifier(sp::Ident::new("a"))),
         };
-        assert!(expr(&not, SPAN).is_err());
+        assert!(expr(&not, SPAN, &none()).is_err());
     }
 
     #[test]
@@ -1392,7 +1398,11 @@ mod tests {
             "INSERT INTO s SELECT * FROM t",
             "SET 'k' = 'v'",
         ] {
-            assert_eq!(statement(&parsed(sql), SPAN).unwrap().span(), SPAN, "{sql}");
+            assert_eq!(
+                statement(&parsed(sql), SPAN, &none()).unwrap().span(),
+                SPAN,
+                "{sql}"
+            );
         }
     }
 }
