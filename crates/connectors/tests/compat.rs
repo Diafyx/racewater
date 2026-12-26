@@ -28,58 +28,27 @@ struct Case {
     filtered: bool,
 }
 
+/// A case that prints only computed values.
+fn computed(name: &'static str) -> Case {
+    Case {
+        name,
+        columns: vec![],
+        filtered: false,
+    }
+}
+
 fn cases() -> Vec<Case> {
     vec![
-        Case {
-            name: "arithmetic_integer_types",
-            columns: vec![],
-            filtered: false,
-        },
-        Case {
-            name: "arithmetic_mixed_types",
-            columns: vec![],
-            filtered: false,
-        },
-        Case {
-            name: "cast_from_strings",
-            columns: vec![],
-            filtered: false,
-        },
-        Case {
-            name: "cast_literal_outside_bmp",
-            columns: vec![],
-            filtered: false,
-        },
-        Case {
-            name: "cast_numbers_more",
-            columns: vec![],
-            filtered: false,
-        },
-        Case {
-            name: "compare_approximate_and_decimal",
-            columns: vec![],
-            filtered: false,
-        },
-        Case {
-            name: "compare_char_varchar",
-            columns: vec![],
-            filtered: false,
-        },
-        Case {
-            name: "compare_char_varchar_more",
-            columns: vec![],
-            filtered: false,
-        },
-        Case {
-            name: "compare_integer_types",
-            columns: vec![],
-            filtered: false,
-        },
-        Case {
-            name: "compare_strings_and_booleans",
-            columns: vec![],
-            filtered: false,
-        },
+        computed("arithmetic_integer_types"),
+        computed("arithmetic_mixed_types"),
+        computed("cast_from_strings"),
+        computed("cast_literal_outside_bmp"),
+        computed("cast_numbers_more"),
+        computed("compare_approximate_and_decimal"),
+        computed("compare_char_varchar"),
+        computed("compare_char_varchar_more"),
+        computed("compare_integer_types"),
+        computed("compare_strings_and_booleans"),
         Case {
             name: "datagen_char_padding",
             columns: vec![
@@ -113,11 +82,7 @@ fn cases() -> Vec<Case> {
             columns: vec![("n", DataType::Int64, 1), ("s", DataType::Utf8, 0)],
             filtered: false,
         },
-        Case {
-            name: "decimal_overflow_and_rounding",
-            columns: vec![],
-            filtered: false,
-        },
+        computed("decimal_overflow_and_rounding"),
         Case {
             name: "filter_and_or_not",
             columns: vec![("id", DataType::Int32, 0)],
@@ -133,21 +98,13 @@ fn cases() -> Vec<Case> {
             columns: vec![("id", DataType::Int32, 0)],
             filtered: true,
         },
-        Case {
-            name: "logic_three_valued",
-            columns: vec![],
-            filtered: false,
-        },
+        computed("logic_three_valued"),
         Case {
             name: "project_casts",
             columns: vec![("i", DataType::Int32, 0), ("s", DataType::Utf8, 1)],
             filtered: false,
         },
-        Case {
-            name: "project_decimal_arithmetic",
-            columns: vec![],
-            filtered: false,
-        },
+        computed("project_decimal_arithmetic"),
         Case {
             name: "project_division_modulo",
             columns: vec![("i", DataType::Int32, 0)],

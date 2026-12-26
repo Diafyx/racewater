@@ -677,7 +677,8 @@ mod tests {
     use racewater_sql::types::SqlType;
 
     use super::{
-        Value, arithmetic, as_f64, as_i64, build, java_double_compare, negate, read, scale,
+        Value, arithmetic, as_f64, as_i64, build, java_double_compare, negate, precision, read,
+        scale,
     };
     use crate::rules::ArithmeticOp;
 
