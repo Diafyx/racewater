@@ -215,7 +215,7 @@ pub(crate) fn special(value: f64) -> Option<String> {
 
 /// The text of `BigDecimal.toString()` for the value `unscaled * 10^-scale`.
 ///
-/// Plain, as [`decimal_to_plain_string`], when the scale is not negative
+/// Plain, as `decimal_to_plain_string` gives it, when the scale is not negative
 /// and the adjusted exponent is at least -6; otherwise scientific, such as
 /// `0E-10` or `1.5E+3`.
 #[must_use]

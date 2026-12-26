@@ -18,7 +18,9 @@ use racewater_connectors::datagen::DatagenSource;
 use racewater_connectors::print::{PrintSink, RowKind};
 
 /// One case: its source columns, and for each of them the position of the
-/// same value in the printed rows. `filtered` is true when the job drops
+/// same value in the printed rows. A case with no columns prints only
+/// computed values, which racewater-functions' compat test checks; here
+/// only its listing is checked. `filtered` is true when the job drops
 /// some rows, so the printed rows are a part of the generated ones, in order.
 struct Case {
     name: &'static str,
@@ -28,6 +30,56 @@ struct Case {
 
 fn cases() -> Vec<Case> {
     vec![
+        Case {
+            name: "arithmetic_integer_types",
+            columns: vec![],
+            filtered: false,
+        },
+        Case {
+            name: "arithmetic_mixed_types",
+            columns: vec![],
+            filtered: false,
+        },
+        Case {
+            name: "cast_from_strings",
+            columns: vec![],
+            filtered: false,
+        },
+        Case {
+            name: "cast_literal_outside_bmp",
+            columns: vec![],
+            filtered: false,
+        },
+        Case {
+            name: "cast_numbers_more",
+            columns: vec![],
+            filtered: false,
+        },
+        Case {
+            name: "compare_approximate_and_decimal",
+            columns: vec![],
+            filtered: false,
+        },
+        Case {
+            name: "compare_char_varchar",
+            columns: vec![],
+            filtered: false,
+        },
+        Case {
+            name: "compare_char_varchar_more",
+            columns: vec![],
+            filtered: false,
+        },
+        Case {
+            name: "compare_integer_types",
+            columns: vec![],
+            filtered: false,
+        },
+        Case {
+            name: "compare_strings_and_booleans",
+            columns: vec![],
+            filtered: false,
+        },
         Case {
             name: "datagen_char_padding",
             columns: vec![
@@ -62,6 +114,11 @@ fn cases() -> Vec<Case> {
             filtered: false,
         },
         Case {
+            name: "decimal_overflow_and_rounding",
+            columns: vec![],
+            filtered: false,
+        },
+        Case {
             name: "filter_and_or_not",
             columns: vec![("id", DataType::Int32, 0)],
             filtered: true,
@@ -75,6 +132,11 @@ fn cases() -> Vec<Case> {
             name: "filter_is_null",
             columns: vec![("id", DataType::Int32, 0)],
             filtered: true,
+        },
+        Case {
+            name: "logic_three_valued",
+            columns: vec![],
+            filtered: false,
         },
         Case {
             name: "project_casts",
