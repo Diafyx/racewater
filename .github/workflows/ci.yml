@@ -60,6 +60,7 @@ jobs:
       flink-syntax: ${{ steps.select.outputs.flink-syntax }}
       flink-cases: ${{ steps.select.outputs.flink-cases }}
       fuzz-check: ${{ steps.select.outputs.fuzz-check }}
+      java-floats: ${{ steps.select.outputs.java-floats }}
       test-matrix: ${{ steps.select.outputs.test-matrix }}
       allowed-skips: ${{ steps.select.outputs.allowed-skips }}
     steps:
@@ -357,6 +358,50 @@ jobs:
           key: cargo-fuzz-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'fuzz/Cargo.lock', 'rust-toolchain.toml') }}
       - run: cargo xtask fuzz-check
 
+  # Java 17, the Java of the Flink 2.3.1 image, prints each FLOAT and DOUBLE
+  # value of compat/floats/values.txt, and the text must equal
+  # compat/floats/java17.txt. The output is uploaded as the `java17`
+  # artifact, from which java17.txt is committed. See
+  # compat/floats/README.md.
+  java-floats:
+    name: java-floats
+    needs: changes
+    if: needs.changes.outputs.java-floats == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The text comes from the Java of the pinned Flink image, the Java that
+      # Flink prints with. The image has a JRE only, so the runner's Java 17
+      # compiles FloatText.java first.
+      - name: Print the values with the Java of the Flink image
+        run: |
+          image=$(sed -n 's/^ *image: //p' compat/flink/compose.yaml | head -n 1)
+          mkdir "$RUNNER_TEMP/classes" "$RUNNER_TEMP/java17"
+          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" compat/flink/FloatText.java
+          docker run --rm --entrypoint java "$image" -version
+          docker run --rm --entrypoint java \
+            -v "$RUNNER_TEMP/classes:/classes:ro" -v "$PWD/compat/floats:/floats:ro" \
+            "$image" -cp /classes FloatText /floats/values.txt \
+            > "$RUNNER_TEMP/java17/java17.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: java17
+          path: ${{ runner.temp }}/java17/java17.txt
+          retention-days: 14
+      - name: Compare with compat/floats/java17.txt
+        run: |
+          if [[ ! -f compat/floats/java17.txt ]]; then
+            echo "::error::compat/floats/java17.txt is missing: commit java17.txt from the java17 artifact of this run"
+            exit 1
+          fi
+          if ! diff -u compat/floats/java17.txt "$RUNNER_TEMP/java17/java17.txt"; then
+            echo "::error::Java 17 gives other text than compat/floats/java17.txt: commit java17.txt from the java17 artifact of this run"
+            exit 1
+          fi
+
   # Sets exactly one size/* label and fails a size/XXL pull request whose
   # "Why is this PR large?" section is empty.
   pr-size:
@@ -405,7 +450,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, lint, test, coverage, deny, flink-syntax, flink-cases, fuzz-check, pr-size]
+    needs: [changes, lint, test, coverage, deny, flink-syntax, flink-cases, fuzz-check, java-floats, pr-size]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

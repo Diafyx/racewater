@@ -39,6 +39,11 @@ fuzz:
   # dependencies.
   - 'fuzz/**'
   - 'crates/sql/**'
+
+floats:
+  # The FLOAT and DOUBLE values that the java-floats job prints with Java.
+  # FloatText.java is in compat/flink/, which the flink group holds.
+  - 'compat/floats/**'
 docs:
   - '**/*.md'
   - 'docs/**'

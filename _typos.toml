@@ -1,2 +1,10 @@
 [files]
-extend-exclude = ["CHANGELOG.md", "Cargo.lock", "LICENSE", "package-lock.json"]
+# The float lists are hex digits and Java's output for them.
+extend-exclude = [
+  "CHANGELOG.md",
+  "Cargo.lock",
+  "LICENSE",
+  "package-lock.json",
+  "compat/floats/java17.txt",
+  "compat/floats/values.txt",
+]

@@ -16,17 +16,20 @@ use std::collections::BTreeSet;
 const SHARED: [&str; 2] = ["ci", "build"];
 
 /// Every group in `.github/filters.yml`.
-pub(crate) const GROUPS: [&str; 7] = ["ci", "build", "rust", "flink", "fuzz", "docs", "repo"];
+pub(crate) const GROUPS: [&str; 8] = [
+    "ci", "build", "rust", "flink", "fuzz", "floats", "docs", "repo",
+];
 
 /// The groups that select each job, besides the shared ones. `docs` and
 /// `repo` select no job of their own: `lint` checks them.
-const JOBS: [(&str, &[&str]); 6] = [
+const JOBS: [(&str, &[&str]); 7] = [
     ("test", &["rust"]),
     ("coverage", &["rust"]),
     ("deny", &["rust", "fuzz"]),
     ("flink-syntax", &["flink"]),
     ("flink-cases", &["flink"]),
     ("fuzz-check", &["fuzz"]),
+    ("java-floats", &["floats", "flink"]),
 ];
 
 /// Runs on every event.
@@ -196,8 +199,22 @@ mod tests {
                 "coverage",
                 "deny",
                 "flink-syntax",
-                "flink-cases"
+                "flink-cases",
+                "java-floats"
             ]
+        );
+    }
+
+    #[test]
+    fn floats_change_runs_java_floats_and_the_rust_jobs() {
+        // compat/floats/ is in both the rust and the floats groups.
+        assert_eq!(
+            running(&trigger("pull_request", "rust,floats", "")),
+            ["lint", "pr-size", "test", "coverage", "deny", "java-floats"]
+        );
+        assert_eq!(
+            running(&trigger("pull_request", "floats", "")),
+            ["lint", "pr-size", "java-floats"]
         );
     }
 
@@ -212,6 +229,7 @@ mod tests {
             "flink-syntax",
             "flink-cases",
             "fuzz-check",
+            "java-floats",
         ];
         assert_eq!(running(&trigger("pull_request", "ci", "")), all);
         assert_eq!(running(&trigger("pull_request", "build", "")), all);
@@ -231,7 +249,8 @@ mod tests {
                 "deny",
                 "flink-syntax",
                 "flink-cases",
-                "fuzz-check"
+                "fuzz-check",
+                "java-floats"
             ]
         );
     }
@@ -248,18 +267,16 @@ mod tests {
         assert_eq!(
             render(&select(&push).unwrap(), &[("macos-latest", "stable")]),
             concat!(
-                "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\nflink-syntax=true\nflink-cases=true\nfuzz-check=true\n",
+                "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\nflink-syntax=true\nflink-cases=true\nfuzz-check=true\njava-floats=true\n",
                 r#"test-matrix=[{"os":"macos-latest","toolchain":"stable"}]"#,
                 "\nallowed-skips=pr-size\n",
             )
         );
         let docs = trigger("pull_request", "docs", "");
         let text = render(&select(&docs).unwrap(), &test_legs(&docs));
-        assert!(
-            text.ends_with(
-                "allowed-skips=test,coverage,deny,flink-syntax,flink-cases,fuzz-check\n"
-            )
-        );
+        assert!(text.ends_with(
+            "allowed-skips=test,coverage,deny,flink-syntax,flink-cases,fuzz-check,java-floats\n"
+        ));
     }
 
     fn oses(trigger: &Trigger) -> Vec<&'static str> {

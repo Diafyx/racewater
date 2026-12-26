@@ -14,8 +14,9 @@ keywords = ["flink", "stream-processing", "sql", "streaming", "dataflow"]
 categories = ["database-implementations", "command-line-utilities"]
 
 [workspace.dependencies]
-# The version DataFusion 56 uses, so DataFusion fits in later without a
-# second copy of Arrow.
+# Arrow, in the version that DataFusion 56 uses, so DataFusion fits in
+# later without a second copy of Arrow.
+arrow-array = { version = "60.1", default-features = false }
 arrow-schema = { version = "60.1", default-features = false }
 # The crates choose their features: the probe needs only `std`.
 sqlparser = { version = "0.64.0", default-features = false }
