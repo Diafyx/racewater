@@ -813,6 +813,8 @@ fn in_with_values_flink_would_cast_otherwise_is_not_supported() {
     }
     assert_eq!(type_of("v IN ('ab')"), SqlType::Boolean);
     not_supported("i IN (1, 'a')", "IN of INT and CHAR(1)");
+    // A value that cannot be bound is the error of the whole IN.
+    not_supported("i IN (1, TYPEOF(i))", "TYPEOF");
     rejected(
         "b IN (1)",
         ErrorKind::Invalid,
