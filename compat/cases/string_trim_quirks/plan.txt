@@ -1,0 +1,3 @@
+#0 Source datagen default_catalog.default_database.source [s STRING] {fields.s.end=3, fields.s.kind=sequence, fields.s.start=1}
+#1 Project [s = $0, EXPR$1 = TRIM(BOTH CONCAT(' ', $0) FROM CONCAT($0, ' x ', $0)), EXPR$2 = TRIM(BOTH ' x' FROM CONCAT('x ', $0, ' x')), EXPR$3 = LTRIM(CONCAT(' ', $0, 'x'), CONCAT(' ', $0))] <- #0
+#2 Sink print default_catalog.default_database.sink [s STRING, chars_column STRING, chars_literal STRING, ltrim_chars_column STRING] <- #1

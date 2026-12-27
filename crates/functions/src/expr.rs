@@ -151,8 +151,7 @@ impl TypedExpr {
             | ExprKind::Or(left, right)
             | ExprKind::NullIf(left, right) => vec![left, right],
             ExprKind::Conditional(conditional) => conditional.operands(),
-            ExprKind::Hash { args, .. } => args.iter().collect(),
-            ExprKind::String { args, .. } => args.iter().collect(),
+            ExprKind::Hash { args, .. } | ExprKind::String { args, .. } => args.iter().collect(),
         }
     }
 }

@@ -1,0 +1,3 @@
+#0 Source datagen default_catalog.default_database.source [s STRING] {fields.s.end=3, fields.s.kind=sequence, fields.s.start=1}
+#1 Project [s = $0, EXPR$1 = LOWER(CONCAT(CAST('ΟΔΟΣ' AS VARCHAR(10)), $0)), EXPR$2 = LOWER(CONCAT(CAST('ΟΔΟΣ Α' AS VARCHAR(10)), $0)), EXPR$3 = LOWER(CONCAT(CAST('ΣΑ' AS VARCHAR(10)), $0)), EXPR$4 = LOWER(CONCAT(CAST('Σ' AS VARCHAR(10)), $0))] <- #0
+#2 Sink print default_catalog.default_database.sink [s STRING, sigma_end STRING, sigma_before_space STRING, sigma_start STRING, sigma_alone STRING] <- #1

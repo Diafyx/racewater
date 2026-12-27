@@ -465,7 +465,11 @@ fn if_rejects_what_flink_rejects_or_does_not_check() {
     );
     // A quoted name is not the function.
     rejected("`IF`(b, 1, 2)", ErrorKind::NotSupported, "the function IF");
-    rejected("UPPER(v)", ErrorKind::NotSupported, "the function UPPER");
+    rejected(
+        "JSON_QUOTE(v)",
+        ErrorKind::NotSupported,
+        "the function JSON_QUOTE",
+    );
 }
 
 #[test]

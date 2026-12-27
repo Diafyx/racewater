@@ -830,7 +830,7 @@ fn operands_flink_rejects_are_invalid() {
 #[test]
 fn parts_racewater_does_not_follow_yet() {
     for (sql, message) in [
-        ("UPPER(v)", "the function UPPER"),
+        ("JSON_QUOTE(v)", "the function JSON_QUOTE"),
         ("+i", "unary +"),
         ("v + 1", "+ on STRING and INT"),
         ("-v", "- on STRING"),

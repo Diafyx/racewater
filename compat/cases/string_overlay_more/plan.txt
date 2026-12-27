@@ -1,0 +1,1 @@
+line 25, column 57: not supported yet: the empty string '': Flink gives it a type of length 0
