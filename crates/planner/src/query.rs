@@ -65,9 +65,8 @@ impl<'a> Insert<'a> {
         builder.connect(project, sink, schema);
         // Every check of `build` is made above with the SQL's positions,
         // so a plan that fails it is a bug in the planner.
-        builder
-            .build()
-            .map_err(|e| Error::not_supported(insert.span, e.to_string()))
+        let plan = builder.build();
+        plan.map_err(|e| Error::not_supported(insert.span, e.to_string()))
     }
 
     /// The table `name` names, with its `CREATE TABLE`.

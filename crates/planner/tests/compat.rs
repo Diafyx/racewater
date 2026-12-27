@@ -10,7 +10,7 @@ use racewater_planner::Planner;
 use racewater_sql::ast::Statement;
 use racewater_sql::{ErrorKind, Location, parse};
 
-/// The case that racewater does not support yet: it calls CHAR_LENGTH.
+/// The case that racewater does not support yet: it calls `CHAR_LENGTH`.
 const DATAGEN_CHAR_PADDING: &str = "datagen_char_padding";
 
 fn cases() -> Vec<PathBuf> {
