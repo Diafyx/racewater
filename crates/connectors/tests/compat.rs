@@ -37,18 +37,55 @@ fn computed(name: &'static str) -> Case {
     }
 }
 
+/// The cases that print only computed values.
+const COMPUTED: [&str; 43] = [
+    "arithmetic_integer_types",
+    "arithmetic_mixed_types",
+    "cast_from_strings",
+    "cast_literal_outside_bmp",
+    "cast_numbers_more",
+    "compare_approximate_and_decimal",
+    "compare_char_varchar",
+    "compare_char_varchar_more",
+    "compare_integer_types",
+    "compare_strings_and_booleans",
+    "decimal_overflow_and_rounding",
+    "filter_conditional",
+    "filter_in_list_casts",
+    "hash_base64_hex",
+    "hash_digests",
+    "hash_from_base64_unused_bits",
+    "hash_non_ascii_literals",
+    "hash_sha2_column_lengths",
+    "hash_sha2_lengths",
+    "logic_three_valued",
+    "project_case_if_types",
+    "project_coalesce_greatest",
+    "project_conditional_lazy",
+    "project_decimal_arithmetic",
+    "project_float_double_and_in_casts",
+    "project_in_between_distinct",
+    "project_in_list_casts_more",
+    "project_try_cast",
+    "project_typeof",
+    "string_case_unicode",
+    "string_concat",
+    "string_length_case",
+    "string_locate_quirks",
+    "string_lower_sigma",
+    "string_overlay",
+    "string_overlay_more",
+    "string_overlay_quirks",
+    "string_search",
+    "string_substring",
+    "string_substring_quirks",
+    "string_trim",
+    "string_trim_more",
+    "string_trim_quirks",
+];
+
 fn cases() -> Vec<Case> {
-    vec![
-        computed("arithmetic_integer_types"),
-        computed("arithmetic_mixed_types"),
-        computed("cast_from_strings"),
-        computed("cast_literal_outside_bmp"),
-        computed("cast_numbers_more"),
-        computed("compare_approximate_and_decimal"),
-        computed("compare_char_varchar"),
-        computed("compare_char_varchar_more"),
-        computed("compare_integer_types"),
-        computed("compare_strings_and_booleans"),
+    let mut cases = vec![
         Case {
             name: "datagen_char_padding",
             columns: vec![
@@ -82,7 +119,6 @@ fn cases() -> Vec<Case> {
             columns: vec![("n", DataType::Int64, 1), ("s", DataType::Utf8, 0)],
             filtered: false,
         },
-        computed("decimal_overflow_and_rounding"),
         Case {
             name: "filter_and_or_not",
             columns: vec![("id", DataType::Int32, 0)],
@@ -93,37 +129,21 @@ fn cases() -> Vec<Case> {
             columns: vec![("id", DataType::Int32, 0)],
             filtered: true,
         },
-        computed("filter_conditional"),
-        computed("filter_in_list_casts"),
         Case {
             name: "filter_is_null",
             columns: vec![("id", DataType::Int32, 0)],
             filtered: true,
         },
-        computed("hash_base64_hex"),
-        computed("hash_digests"),
-        computed("hash_from_base64_unused_bits"),
-        computed("hash_non_ascii_literals"),
-        computed("hash_sha2_column_lengths"),
-        computed("hash_sha2_lengths"),
-        computed("logic_three_valued"),
-        computed("project_case_if_types"),
         Case {
             name: "project_casts",
             columns: vec![("i", DataType::Int32, 0), ("s", DataType::Utf8, 1)],
             filtered: false,
         },
-        computed("project_coalesce_greatest"),
-        computed("project_conditional_lazy"),
-        computed("project_decimal_arithmetic"),
         Case {
             name: "project_division_modulo",
             columns: vec![("i", DataType::Int32, 0)],
             filtered: false,
         },
-        computed("project_float_double_and_in_casts"),
-        computed("project_in_between_distinct"),
-        computed("project_in_list_casts_more"),
         Case {
             name: "project_integer_overflow",
             columns: vec![
@@ -133,23 +153,10 @@ fn cases() -> Vec<Case> {
             ],
             filtered: false,
         },
-        computed("project_try_cast"),
-        computed("project_typeof"),
-        computed("string_case_unicode"),
-        computed("string_concat"),
-        computed("string_length_case"),
-        computed("string_locate_quirks"),
-        computed("string_lower_sigma"),
-        computed("string_overlay"),
-        computed("string_overlay_more"),
-        computed("string_overlay_quirks"),
-        computed("string_search"),
-        computed("string_substring"),
-        computed("string_substring_quirks"),
-        computed("string_trim"),
-        computed("string_trim_more"),
-        computed("string_trim_quirks"),
-    ]
+    ];
+    cases.extend(COMPUTED.map(computed));
+    cases.sort_by_key(|case| case.name);
+    cases
 }
 
 fn cases_dir() -> PathBuf {

@@ -695,3 +695,11 @@ fn each_call_prints_as_written() {
         }
     ));
 }
+
+#[test]
+fn an_argument_that_does_not_bind_fails_the_function() {
+    rejected(
+        ErrorKind::NotSupported,
+        &[("UPPER(a + 1)", "+ on STRING and INT")],
+    );
+}
