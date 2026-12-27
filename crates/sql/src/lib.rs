@@ -21,6 +21,7 @@ mod dialect;
 mod error;
 mod span;
 mod split;
+mod tokens;
 pub mod types;
 
 pub use dialect::FlinkDialect;
@@ -38,6 +39,9 @@ pub use span::{Location, Span};
 pub fn parse(sql: &str) -> Vec<Result<ast::Statement, Error>> {
     split::parse_statements(sql)
         .into_iter()
-        .map(|parsed| parsed.and_then(|(statement, span)| convert::statement(&statement, span)))
+        .map(|parsed| {
+            parsed
+                .and_then(|(statement, span, tokens)| convert::statement(&statement, span, &tokens))
+        })
         .collect()
 }

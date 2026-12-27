@@ -217,7 +217,9 @@ impl ColumnLookup for Columns {
 ///
 /// A column that does not exist, operands that Flink rejects, and every
 /// part whose Flink behaviour racewater does not follow yet, such as a
-/// function call other than `NULLIF`, `NULL` outside `CAST(NULL AS type)`, or a constant
+/// function call other than `NULLIF`, the special syntax of the other
+/// built-in functions (`CASE`, `LIKE`, `IN`, `TRIM`, `||` and the like),
+/// `NULL` outside `CAST(NULL AS type)`, or a constant
 /// expression that fails when computed (Flink computes those while
 /// planning).
 pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error> {
@@ -273,8 +275,27 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
                 ));
             }
         }
+        // Each form below is not supported until its function family
+        // lands; each family replaces its own arm.
+        Expr::TryCast { span, .. } => return not_yet(*span, "TRY_CAST"),
+        Expr::Case { span, .. } => return not_yet(*span, "CASE"),
+        Expr::Like { span, .. } => return not_yet(*span, "LIKE"),
+        Expr::SimilarTo { span, .. } => return not_yet(*span, "SIMILAR TO"),
+        Expr::InList { span, .. } => return not_yet(*span, "IN"),
+        Expr::Between { span, .. } => return not_yet(*span, "BETWEEN"),
+        Expr::IsDistinctFrom { span, .. } => return not_yet(*span, "IS DISTINCT FROM"),
+        Expr::IsTruth { span, .. } => return not_yet(*span, "IS TRUE, IS FALSE and IS UNKNOWN"),
+        Expr::Trim { span, .. } => return not_yet(*span, "TRIM"),
+        Expr::Position { span, .. } => return not_yet(*span, "POSITION"),
+        Expr::Substring { span, .. } => return not_yet(*span, "SUBSTRING"),
+        Expr::Overlay { span, .. } => return not_yet(*span, "OVERLAY"),
     };
     check_constant(typed, expr.span())
+}
+
+/// `what` at `span` is not supported yet.
+fn not_yet(span: Span, what: &str) -> Result<TypedExpr, Error> {
+    Err(Error::not_supported(span, what))
 }
 
 /// Flink computes a constant expression while planning. When computing it
@@ -387,6 +408,7 @@ fn binary(op: BinaryOp, left: TypedExpr, right: TypedExpr, span: Span) -> Result
             };
             return Ok(TypedExpr::new(kind, SqlType::Boolean));
         }
+        BinaryOp::Concat => return not_yet(span, "||"),
         BinaryOp::And | BinaryOp::Or => {
             let name = if op == BinaryOp::And { "AND" } else { "OR" };
             rules::boolean_operand(name, left.data_type, span)?;
