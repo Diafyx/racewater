@@ -1,0 +1,9 @@
+# Recorded from Apache Flink by compat/flink/record.sh. Do not edit.
+# flink: 2.3.1
+# image: flink:2.3.1@sha256:e8682efa4e1a27bc5ede22867656d7837c364b08d52fc89962ce92892c7b181a
++I[-2, negative, x, cd, none, null, not p, -2, 2.5, -2, -2.0, -0.5, -2.000, -2.00, no, b, true]
++I[-1, negative, x, cd, none, null, not p, -1, 2.5, -1, -1.0, -0.25, -1.000, -1.00, no, b, false]
++I[0, zero, x, cd, none, null, not p, 0, 2.5, 0, 0.0, 0.0, 0.000, 0.00, no, b, false]
++I[1, positive, one, ab, 1  , 10, p, null, 1.0, 1000000000000, 0.25, 1.0, 1.000, 1.00, yes, a, false]
++I[2, positive, two, ab, 2  , 20, p, 2, 2.0, 2000000000000, 0.5, 2.0, 2.000, 2.00, yes, a, true]
++I[3, positive, three, ab, 3  , 30, p, 3, 3.0, 3000000000000, 0.75, 3.0, 3.000, 3.00, yes, a, true]

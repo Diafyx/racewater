@@ -32,7 +32,11 @@ use racewater_sql::{Error, ErrorKind, parse};
 /// Cases that use what racewater does not follow yet, until their
 /// recording shows what Flink does, or that call functions not added yet:
 /// `datagen_char_padding` uses `CHAR_LENGTH` and `CONCAT`.
-const NOT_SUPPORTED_YET: [&str; 1] = ["datagen_char_padding"];
+const NOT_SUPPORTED_YET: [&str; 3] = [
+    "datagen_char_padding",
+    "project_in_list_casts_more",
+    "project_typeof",
+];
 
 /// Rows of named, typed columns.
 struct Rows {

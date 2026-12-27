@@ -1,0 +1,3 @@
+#0 Source datagen default_catalog.default_database.source [t TINYINT, i INT, b BIGINT] {fields.b.end=9223372036854775807, fields.b.kind=sequence, fields.b.start=9223372036854775805, fields.i.end=2147483647, fields.i.kind=sequence, fields.i.start=2147483645, fields.t.end=127, fields.t.kind=sequence, fields.t.start=125}
+#1 Project [t = $0, EXPR$1 = CAST(($0 + CAST(1 AS TINYINT)) AS STRING), i = $1, EXPR$3 = CAST(($1 + 1) AS STRING), EXPR$4 = CAST(($1 * 2) AS STRING), b = $2, EXPR$6 = CAST(($2 + 1) AS STRING)] <- #0
+#2 Sink print default_catalog.default_database.sink [t TINYINT, t_plus_one STRING, i INT, i_plus_one STRING, i_times_two STRING, b BIGINT, b_plus_one STRING] <- #1

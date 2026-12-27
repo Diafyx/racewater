@@ -1,0 +1,1 @@
+line 38, column 3: not supported yet: DECIMAL(3, 1) IN a list with a value of INT: Flink first casts the value to DECIMAL(3, 1), which racewater does not follow yet
