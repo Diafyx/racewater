@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "compare"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "const-oid"
@@ -439,14 +439,14 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "racewater"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "racewater-sql",
 ]
 
 [[package]]
 name = "racewater-connectors"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "racewater-functions"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "racewater-plan"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "arrow-schema",
  "racewater-functions",
@@ -477,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "racewater-planner"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "racewater-functions",
  "racewater-plan",
@@ -486,7 +486,7 @@ dependencies = [
 
 [[package]]
 name = "racewater-runtime"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "racewater-sql"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "arrow-schema",
  "sqlparser",
@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "syntax-probe"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "sqlparser",
 ]
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "zerocopy"
