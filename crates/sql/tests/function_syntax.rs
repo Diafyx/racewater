@@ -456,6 +456,18 @@ fn spans_cover_keywords_and_parentheses() {
 }
 
 #[test]
+fn rejected_forms_inside_case_and_in_lists() {
+    for sql in [
+        "CASE WHEN a LIKE ANY ('x') THEN 1 END",
+        "CASE WHEN TRUE THEN a LIKE ANY ('x') END",
+        "b IN (a LIKE ANY ('x'))",
+        "b IN (1, a LIKE ANY ('x'))",
+    ] {
+        assert_eq!(error(sql).0, "LIKE ANY", "{sql}");
+    }
+}
+
+#[test]
 fn forms_flink_does_not_take() {
     for (sql, message, column) in [
         ("a LIKE ANY ('x')", "LIKE ANY", 1),
