@@ -28,7 +28,8 @@
 //! comparison forms of [`Conditional`]: `CASE`, `IF`, `COALESCE`, `IFNULL`,
 //! `GREATEST`, `LEAST`, `[NOT] IN`, `[NOT] BETWEEN [SYMMETRIC]`,
 //! `IS [NOT] DISTINCT FROM` and `IS [NOT] TRUE`/`FALSE`/`UNKNOWN`; the
-//! hashing and encoding functions of [`HashFunction`]; and the core string
+//! hashing and encoding functions of [`HashFunction`]; the math functions of
+//! [`MathFunction`], with `MOD`, `PI()` and `E()`; and the core string
 //! functions of [`StringFunction`], with `||`, `TRIM`, `POSITION`,
 //! `SUBSTRING` and `OVERLAY`.
 //!
@@ -44,6 +45,7 @@ mod eval;
 mod expr;
 mod hash;
 pub mod java;
+mod math;
 pub mod rules;
 mod string;
 
@@ -52,4 +54,5 @@ pub use error::{EvalError, EvalErrorKind};
 pub use eval::evaluate;
 pub use expr::{ColumnLookup, Columns, ExprKind, TypedExpr, Value, bind};
 pub use hash::HashFunction;
+pub use math::MathFunction;
 pub use string::StringFunction;

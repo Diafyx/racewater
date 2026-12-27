@@ -460,6 +460,7 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "base64",
+ "libm",
  "md-5",
  "racewater-sql",
  "sha1",

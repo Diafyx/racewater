@@ -16,13 +16,13 @@ use std::collections::BTreeSet;
 const SHARED: [&str; 2] = ["ci", "build"];
 
 /// Every group in `.github/filters.yml`.
-pub(crate) const GROUPS: [&str; 9] = [
-    "ci", "build", "rust", "flink", "fuzz", "floats", "strings", "docs", "repo",
+pub(crate) const GROUPS: [&str; 10] = [
+    "ci", "build", "rust", "flink", "fuzz", "floats", "strings", "math", "docs", "repo",
 ];
 
 /// The groups that select each job, besides the shared ones. `docs` and
 /// `repo` select no job of their own: `lint` checks them.
-const JOBS: [(&str, &[&str]); 8] = [
+const JOBS: [(&str, &[&str]); 9] = [
     ("test", &["rust"]),
     ("coverage", &["rust"]),
     ("deny", &["rust", "fuzz"]),
@@ -31,6 +31,7 @@ const JOBS: [(&str, &[&str]); 8] = [
     ("fuzz-check", &["fuzz"]),
     ("java-floats", &["floats", "flink"]),
     ("java-strings", &["strings", "flink"]),
+    ("java-math", &["math", "flink"]),
 ];
 
 /// Runs on every event.
@@ -202,7 +203,8 @@ mod tests {
                 "flink-syntax",
                 "flink-cases",
                 "java-floats",
-                "java-strings"
+                "java-strings",
+                "java-math"
             ]
         );
     }
@@ -241,6 +243,19 @@ mod tests {
     }
 
     #[test]
+    fn math_change_runs_java_math_and_the_rust_jobs() {
+        // compat/math/ is in both the rust and the math groups.
+        assert_eq!(
+            running(&trigger("pull_request", "rust,math", "")),
+            ["lint", "pr-size", "test", "coverage", "deny", "java-math"]
+        );
+        assert_eq!(
+            running(&trigger("pull_request", "math", "")),
+            ["lint", "pr-size", "java-math"]
+        );
+    }
+
+    #[test]
     fn shared_groups_label_and_other_events_run_everything() {
         let all = [
             "lint",
@@ -253,6 +268,7 @@ mod tests {
             "fuzz-check",
             "java-floats",
             "java-strings",
+            "java-math",
         ];
         assert_eq!(running(&trigger("pull_request", "ci", "")), all);
         assert_eq!(running(&trigger("pull_request", "build", "")), all);
@@ -274,7 +290,8 @@ mod tests {
                 "flink-cases",
                 "fuzz-check",
                 "java-floats",
-                "java-strings"
+                "java-strings",
+                "java-math"
             ]
         );
     }
@@ -291,7 +308,7 @@ mod tests {
         assert_eq!(
             render(&select(&push).unwrap(), &[("macos-latest", "stable")]),
             concat!(
-                "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\nflink-syntax=true\nflink-cases=true\nfuzz-check=true\njava-floats=true\njava-strings=true\n",
+                "lint=true\npr-size=false\ntest=true\ncoverage=true\ndeny=true\nflink-syntax=true\nflink-cases=true\nfuzz-check=true\njava-floats=true\njava-strings=true\njava-math=true\n",
                 r#"test-matrix=[{"os":"macos-latest","toolchain":"stable"}]"#,
                 "\nallowed-skips=pr-size\n",
             )
@@ -299,7 +316,7 @@ mod tests {
         let docs = trigger("pull_request", "docs", "");
         let text = render(&select(&docs).unwrap(), &test_legs(&docs));
         assert!(text.ends_with(
-            "allowed-skips=test,coverage,deny,flink-syntax,flink-cases,fuzz-check,java-floats,java-strings\n"
+            "allowed-skips=test,coverage,deny,flink-syntax,flink-cases,fuzz-check,java-floats,java-strings,java-math\n"
         ));
     }
 
