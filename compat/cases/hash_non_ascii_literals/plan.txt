@@ -1,0 +1,3 @@
+#0 Source datagen default_catalog.default_database.source [i INT] {fields.i.end=1, fields.i.kind=sequence, fields.i.start=1}
+#1 Project [i = $0, EXPR$1 = HEX('é中😀'), EXPR$2 = TO_BASE64('é中😀'), EXPR$3 = MD5('😀'), EXPR$4 = SHA1('é中😀'), EXPR$5 = SHA2('é中😀', 384)] <- #0
+#2 Sink print default_catalog.default_database.sink [i INT, hex_text STRING, to_base64_text STRING, md5_emoji CHAR(32), sha1_text CHAR(40), sha2_text VARCHAR(128)] <- #1
