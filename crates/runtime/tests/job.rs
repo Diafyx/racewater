@@ -490,7 +490,7 @@ fn an_empty_source_finishes_the_sink() {
     let (result, collected) = run(filter_project("test", 3), Behavior::Batches(Vec::new()));
     result.unwrap();
     assert!(collected.finished);
-    assert!(collected.batches.is_empty());
+    assert_eq!(rows(&collected.batches), Vec::<String>::new());
 }
 
 #[test]
@@ -543,7 +543,7 @@ fn a_division_by_zero_stops_the_job_and_every_task() {
     assert!(dropped.load(Ordering::SeqCst));
     let collected = collected.lock().unwrap();
     assert!(!collected.finished);
-    assert!(collected.batches.is_empty());
+    assert_eq!(rows(&collected.batches), Vec::<String>::new());
 }
 
 #[test]

@@ -32,8 +32,8 @@ pub trait Random: Send + Sync {
     fn next_u64(&self) -> u64;
 }
 
-/// The real clock of the machine. Its `sleep` needs a tokio runtime with
-/// time enabled, as [`Job::run_blocking`](crate::Job::run_blocking)
+/// The real clock of the machine. The future of its `sleep` must run in a
+/// tokio runtime with time enabled, as [`Job::run_blocking`](crate::Job::run_blocking)
 /// builds.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemClock;
@@ -48,7 +48,9 @@ impl Clock for SystemClock {
     }
 
     fn sleep(&self, duration: Duration) -> BoxFuture<'static, ()> {
-        Box::pin(tokio::time::sleep(duration))
+        // The timer is made on the first poll, inside the runtime, so the
+        // future can be made outside it.
+        Box::pin(async move { tokio::time::sleep(duration).await })
     }
 }
 
