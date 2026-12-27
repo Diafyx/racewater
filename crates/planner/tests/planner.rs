@@ -639,3 +639,28 @@ fn a_temporary_table_hides_the_permanent_one() {
          racewater reads only from datagen tables",
     );
 }
+
+#[test]
+fn sha2_takes_a_length_only_from_a_column_of_a_source_table() {
+    // A column of the table, also through a subquery that selects just it.
+    plan(&[SRC, SNK, "INSERT INTO snk SELECT id, SHA2(s, id) FROM src;"]).unwrap();
+    plan(&[
+        SRC,
+        SNK,
+        "INSERT INTO snk SELECT n, SHA2(s, n) FROM (SELECT id AS n, s FROM src) AS q;",
+    ])
+    .unwrap();
+    // Flink may fold a computed column to a constant.
+    rejects(
+        &[
+            SRC,
+            SNK,
+            "INSERT INTO snk SELECT n, SHA2(s, n) FROM (SELECT id + 0 AS n, s FROM src) AS q;",
+        ],
+        ErrorKind::NotSupported,
+        3,
+        "SHA2",
+        "SHA2 with a length that is not a column of a source table: Flink may fold it to a \
+         literal while planning, and what it does then is not checked yet",
+    );
+}

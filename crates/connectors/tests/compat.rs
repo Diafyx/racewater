@@ -100,6 +100,12 @@ fn cases() -> Vec<Case> {
             columns: vec![("id", DataType::Int32, 0)],
             filtered: true,
         },
+        computed("hash_base64_hex"),
+        computed("hash_digests"),
+        computed("hash_from_base64_unused_bits"),
+        computed("hash_non_ascii_literals"),
+        computed("hash_sha2_column_lengths"),
+        computed("hash_sha2_lengths"),
         computed("logic_three_valued"),
         computed("project_case_if_types"),
         Case {
