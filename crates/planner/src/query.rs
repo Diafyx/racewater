@@ -38,7 +38,15 @@ struct Selected {
     schema: RowSchema,
     /// The select list.
     items: Vec<Item>,
+    /// For each column of `schema`, whether it comes straight from a
+    /// column of a source table (see `ColumnLookup::is_source_column`).
+    source: Vec<bool>,
 }
+
+/// The node of a `FROM`, its columns, the name that qualifies them, and
+/// for each column whether it comes straight from a column of a source
+/// table.
+type FromPart = (NodeId, RowSchema, Option<String>, Vec<bool>);
 
 impl<'a> Insert<'a> {
     /// A planner of `INSERT`s that reads the tables of `catalog`, each
@@ -82,14 +90,15 @@ impl<'a> Insert<'a> {
     /// list. As Calcite does, `FROM` is checked first, then `WHERE`, then
     /// the select list.
     fn select(&self, select: &Select, builder: &mut PlanBuilder) -> Result<Selected, Error> {
-        let (mut node, schema, qualifier) = self.from(&select.from, builder)?;
+        let (mut node, schema, qualifier, source) = self.from(&select.from, builder)?;
         let columns = Columns::new(
             schema
                 .columns
                 .iter()
                 .map(|c| (c.name.clone(), c.ty))
                 .collect(),
-        );
+        )
+        .with_source_columns(source.clone());
         let columns = match qualifier {
             Some(qualifier) => columns.with_qualifier(qualifier),
             None => columns,
@@ -114,16 +123,16 @@ impl<'a> Insert<'a> {
             node,
             schema,
             items,
+            source,
         })
     }
 
-    /// Adds the nodes of a `FROM`, and gives the last one, its columns and
-    /// the name that qualifies them.
-    fn from(
-        &self,
-        from: &TableRef,
-        builder: &mut PlanBuilder,
-    ) -> Result<(NodeId, RowSchema, Option<String>), Error> {
+    /// Adds the nodes of a `FROM`, and gives the last one, its columns, the
+    /// name that qualifies them and which of them come straight from a
+    /// source table: every column of a table, and a subquery's column that
+    /// is just such a column of its own input. Flink may fold any other
+    /// column to a constant.
+    fn from(&self, from: &TableRef, builder: &mut PlanBuilder) -> Result<FromPart, Error> {
         match from {
             TableRef::Table { name, alias, .. } => {
                 let def = self.table(name)?;
@@ -131,7 +140,8 @@ impl<'a> Insert<'a> {
                 let schema = def.schema()?;
                 let node = builder.add_node(source);
                 let qualifier = alias.as_ref().or(name.parts.last());
-                Ok((node, schema, qualifier.map(|q| q.value.clone())))
+                let marks = vec![true; schema.columns.len()];
+                Ok((node, schema, qualifier.map(|q| q.value.clone()), marks))
             }
             TableRef::Subquery { query, alias, .. } => {
                 let selected = self.select(query, builder)?;
@@ -145,9 +155,14 @@ impl<'a> Insert<'a> {
                         ),
                     ));
                 }
+                let marks = selected
+                    .items
+                    .iter()
+                    .map(|item| matches!(item.expr.kind, ExprKind::Column(i) if selected.source[i]))
+                    .collect();
                 let (node, schema) =
                     project(builder, selected.node, &selected.schema, selected.items);
-                Ok((node, schema, alias.as_ref().map(|a| a.value.clone())))
+                Ok((node, schema, alias.as_ref().map(|a| a.value.clone()), marks))
             }
         }
     }

@@ -10,6 +10,7 @@ use racewater_sql::types::{MAX_DECIMAL_PRECISION, SqlType};
 use racewater_sql::{Error, Span};
 
 use crate::conditional::{self, Conditional};
+use crate::hash::HashFunction;
 use crate::rules::{self, ArithmeticOp, ComparisonOp};
 
 /// A value of a literal.
@@ -90,6 +91,13 @@ pub enum ExprKind {
     /// A conditional function or comparison form, such as `CASE` or
     /// `COALESCE`.
     Conditional(Conditional),
+    /// A hashing or encoding function, such as `MD5(s)` or `SHA2(s, 256)`.
+    Hash {
+        /// The function.
+        function: HashFunction,
+        /// The operands, in order.
+        args: Vec<TypedExpr>,
+    },
 }
 
 impl TypedExpr {
@@ -98,7 +106,7 @@ impl TypedExpr {
     }
 
     /// Whether the expression reads no column.
-    fn is_constant(&self) -> bool {
+    pub(crate) fn is_constant(&self) -> bool {
         self.column_refs().next().is_none()
     }
 
@@ -135,6 +143,7 @@ impl TypedExpr {
             | ExprKind::Or(left, right)
             | ExprKind::NullIf(left, right) => vec![left, right],
             ExprKind::Conditional(conditional) => conditional.operands(),
+            ExprKind::Hash { args, .. } => args.iter().collect(),
         }
     }
 }
@@ -147,6 +156,14 @@ pub trait ColumnLookup {
     ///
     /// A name that names no column, or more than one.
     fn lookup(&self, name: &ast::ObjectName) -> Result<(usize, SqlType), Error>;
+
+    /// Whether the column at `index` comes straight from a column of a
+    /// source table, so that Flink cannot fold it to a constant while
+    /// planning. A subquery's column that is a constant, such as `1 AS n`
+    /// in `(SELECT 1 AS n ...)`, is not: Flink merges the projections and
+    /// sees a literal there. Rules that differ between a literal and a
+    /// column, such as the length of `SHA2`, need this.
+    fn is_source_column(&self, index: usize) -> bool;
 }
 
 /// The columns of one input, such as a table or a subquery, in order, with
@@ -156,17 +173,34 @@ pub trait ColumnLookup {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Columns {
     qualifier: Option<String>,
-    columns: Vec<(String, SqlType)>,
+    entries: Vec<(String, SqlType)>,
+    source: Vec<bool>,
 }
 
 impl Columns {
-    /// The columns, as `(name, type)`, with no qualifier.
+    /// The columns, as `(name, type)`, with no qualifier. No column is
+    /// marked as a source column; see [`Columns::with_source_columns`].
     #[must_use]
     pub fn new(columns: Vec<(String, SqlType)>) -> Self {
         Self {
             qualifier: None,
-            columns,
+            entries: columns,
+            source: Vec::new(),
         }
+    }
+
+    /// The same columns, where the column at index `i` comes straight from
+    /// a column of a source table when `source[i]` is true (see
+    /// [`ColumnLookup::is_source_column`]). A column with no entry is not.
+    ///
+    /// The planner marks every column of a source table, and a subquery's
+    /// column only when its expression is just a column that is marked in
+    /// the subquery's own input. A column it does not mark is taken as one
+    /// Flink may fold to a constant, which is the safe side.
+    #[must_use]
+    pub fn with_source_columns(mut self, source: Vec<bool>) -> Self {
+        self.source = source;
+        self
     }
 
     /// The same columns, which `qualifier.column` also names.
@@ -198,7 +232,7 @@ impl ColumnLookup for Columns {
             }
         };
         let mut found = self
-            .columns
+            .entries
             .iter()
             .enumerate()
             .filter(|(_, (n, _))| *n == column.value);
@@ -213,6 +247,10 @@ impl ColumnLookup for Columns {
                 format!("more than one column is named `{}`", column.value),
             )),
         }
+    }
+
+    fn is_source_column(&self, index: usize) -> bool {
+        self.source.get(index).copied().unwrap_or(false)
     }
 }
 
@@ -274,6 +312,8 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
             if !name.quoted && name.value.eq_ignore_ascii_case("NULLIF") {
                 nullif(args, *span, columns)?
             } else if let Some(typed) = conditional::function(name, args, *span, columns)? {
+                typed
+            } else if let Some(typed) = crate::hash::bind(name, args, *span, columns)? {
                 typed
             } else {
                 return Err(Error::not_supported(

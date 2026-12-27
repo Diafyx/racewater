@@ -1,0 +1,3 @@
+#0 Source datagen default_catalog.default_database.source [i INT] {fields.i.end=1, fields.i.kind=sequence, fields.i.start=1}
+#1 Project [i = $0, EXPR$1 = FROM_BASE64('QR=='), EXPR$2 = FROM_BASE64('QR')] <- #0
+#2 Sink print default_catalog.default_database.sink [i INT, padded STRING, unpadded STRING] <- #1
