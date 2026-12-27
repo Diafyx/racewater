@@ -12,6 +12,7 @@ use racewater_sql::{Error, Span};
 use crate::conditional::{self, Conditional};
 use crate::hash::HashFunction;
 use crate::rules::{self, ArithmeticOp, ComparisonOp};
+use crate::string::StringFunction;
 
 /// A value of a literal.
 ///
@@ -98,6 +99,13 @@ pub enum ExprKind {
         /// The operands, in order.
         args: Vec<TypedExpr>,
     },
+    /// A string function, such as `UPPER(s)` or `a || b`.
+    String {
+        /// The function.
+        function: StringFunction,
+        /// The operands, in order.
+        args: Vec<TypedExpr>,
+    },
 }
 
 impl TypedExpr {
@@ -143,7 +151,7 @@ impl TypedExpr {
             | ExprKind::Or(left, right)
             | ExprKind::NullIf(left, right) => vec![left, right],
             ExprKind::Conditional(conditional) => conditional.operands(),
-            ExprKind::Hash { args, .. } => args.iter().collect(),
+            ExprKind::Hash { args, .. } | ExprKind::String { args, .. } => args.iter().collect(),
         }
     }
 }
@@ -261,7 +269,7 @@ impl ColumnLookup for Columns {
 /// A column that does not exist, operands that Flink rejects, and every
 /// part whose Flink behaviour racewater does not follow yet, such as a
 /// call of a function racewater does not have, the special syntax of the
-/// other built-in functions (`LIKE`, `TRIM`, `||` and the like),
+/// other built-in functions (`LIKE`, `SIMILAR TO` and the like),
 /// `NULL` outside `CAST(NULL AS type)`, or a constant
 /// expression that fails when computed (Flink computes those while
 /// planning).
@@ -315,6 +323,8 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
                 typed
             } else if let Some(typed) = crate::hash::bind(name, args, *span, columns)? {
                 typed
+            } else if let Some(typed) = crate::string::bind_function(name, args, *span, columns)? {
+                typed
             } else {
                 return Err(Error::not_supported(
                     *span,
@@ -332,10 +342,10 @@ pub fn bind(expr: &Expr, columns: &dyn ColumnLookup) -> Result<TypedExpr, Error>
         // lands; each family replaces its own arm.
         Expr::Like { span, .. } => return not_yet(*span, "LIKE"),
         Expr::SimilarTo { span, .. } => return not_yet(*span, "SIMILAR TO"),
-        Expr::Trim { span, .. } => return not_yet(*span, "TRIM"),
-        Expr::Position { span, .. } => return not_yet(*span, "POSITION"),
-        Expr::Substring { span, .. } => return not_yet(*span, "SUBSTRING"),
-        Expr::Overlay { span, .. } => return not_yet(*span, "OVERLAY"),
+        Expr::Trim { .. }
+        | Expr::Position { .. }
+        | Expr::Substring { .. }
+        | Expr::Overlay { .. } => crate::string::bind_syntax(expr, columns)?,
     };
     check_constant(typed, expr.span())
 }
@@ -455,7 +465,7 @@ fn binary(op: BinaryOp, left: TypedExpr, right: TypedExpr, span: Span) -> Result
             };
             return Ok(TypedExpr::new(kind, SqlType::Boolean));
         }
-        BinaryOp::Concat => return not_yet(span, "||"),
+        BinaryOp::Concat => return crate::string::concat_operator(left, right, span),
         BinaryOp::And | BinaryOp::Or => {
             let name = if op == BinaryOp::And { "AND" } else { "OR" };
             rules::boolean_operand(name, left.data_type, span)?;

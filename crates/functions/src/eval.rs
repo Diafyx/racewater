@@ -163,13 +163,36 @@ pub(crate) fn compute(
                 .collect()
         }
         ExprKind::Hash { function, args } => {
-            let values = args
-                .iter()
-                .map(|arg| Ok((compute(arg, columns, active)?, arg.data_type)))
-                .collect::<Result<Vec<_>, EvalError>>()?;
-            crate::hash::evaluate(*function, &values, active)
+            crate::hash::evaluate(*function, &typed_values(args, columns, active)?, active)
+        }
+        ExprKind::String { function, args } => {
+            crate::string::evaluate(*function, args, &values(args, columns, active)?, active)
         }
     }
+}
+
+/// The values of each of `args` with its type.
+fn typed_values(
+    args: &[TypedExpr],
+    columns: &[ArrayRef],
+    active: &[bool],
+) -> Result<Vec<(Values, SqlType)>, EvalError> {
+    let values = values(args, columns, active)?;
+    Ok(values
+        .into_iter()
+        .zip(args.iter().map(|a| a.data_type))
+        .collect())
+}
+
+/// The values of each of `args`, as [`compute`] gives them.
+fn values(
+    args: &[TypedExpr],
+    columns: &[ArrayRef],
+    active: &[bool],
+) -> Result<Vec<Values>, EvalError> {
+    args.iter()
+        .map(|arg| compute(arg, columns, active))
+        .collect()
 }
 
 /// `f` on each active row where both operands are not `NULL`.

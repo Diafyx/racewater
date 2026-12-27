@@ -1,5 +1,5 @@
 [files]
-# The float lists are hex digits and Java's output for them.
+# Generated value lists and the Java output for them.
 extend-exclude = [
   "CHANGELOG.md",
   "Cargo.lock",
@@ -7,6 +7,7 @@ extend-exclude = [
   "package-lock.json",
   "compat/floats/java17.txt",
   "compat/floats/values.txt",
+  "crates/functions/src/string/java17.txt",
 ]
 
 [default.extend-words]
@@ -14,3 +15,6 @@ extend-exclude = [
 BOOLEA = "BOOLEA"
 # Base64 test vectors from RFC 4648.
 fo = "fo"
+# Cut-off words in test data (LEFT, SUBSTRING and similar results).
+Hel = "Hel"
+Worl = "Worl"

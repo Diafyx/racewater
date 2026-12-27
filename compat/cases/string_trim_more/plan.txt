@@ -1,0 +1,1 @@
+line 43, column 32: not supported yet: BTRIM with characters that start with a space: Flink may trim only spaces then, which is not checked yet
