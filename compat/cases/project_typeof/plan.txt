@@ -1,0 +1,1 @@
+line 48, column 3: not supported yet: TYPEOF: its text says whether the type can hold NULL, which racewater does not track yet

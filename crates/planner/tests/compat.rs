@@ -47,7 +47,7 @@ fn name(case: &Path) -> String {
 fn output(case: &Path) -> String {
     match Planner::new().plan_file(&statements(case)) {
         Ok(plans) => plans.iter().map(ToString::to_string).collect(),
-        Err(errors) => errors.iter().map(|e| format!("{e}\n")).collect(),
+        Err(errors) => errors.iter().map(|e| e.to_string() + "\n").collect(),
     }
 }
 

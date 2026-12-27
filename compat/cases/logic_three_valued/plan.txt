@@ -1,0 +1,4 @@
+#0 Source datagen default_catalog.default_database.source [i INT] {fields.i.end=8, fields.i.kind=sequence, fields.i.start=0}
+#1 Project [i = $0, a = (CAST((($0 % 3) * 9) AS DECIMAL(1, 0)) > 0), b = (CAST((($0 / 3) * 9) AS DECIMAL(1, 0)) > 0)] <- #0
+#2 Project [i = $0, a = $1, b = $2, EXPR$3 = ($1 AND $2), EXPR$4 = ($1 OR $2), EXPR$5 = (NOT $1), EXPR$6 = ($1 IS NULL), EXPR$7 = (($1 AND $2) IS NOT NULL), EXPR$8 = ($1 = $2), EXPR$9 = ($1 <> $2)] <- #1
+#3 Sink print default_catalog.default_database.sink [i INT, a BOOLEAN, b BOOLEAN, a_and_b BOOLEAN, a_or_b BOOLEAN, not_a BOOLEAN, a_is_null BOOLEAN, and_is_not_null BOOLEAN, a_eq_b BOOLEAN, a_ne_b BOOLEAN] <- #2

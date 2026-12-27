@@ -1,0 +1,3 @@
+#0 Source datagen default_catalog.default_database.source [s STRING] {fields.s.end=3, fields.s.kind=sequence, fields.s.start=1}
+#1 Project [s = $0, EXPR$1 = ($0 = '1'), EXPR$2 = (CAST($0 AS CHAR(3)) = $0), EXPR$3 = (CAST($0 AS CHAR(3)) = '1'), EXPR$4 = (CAST($0 AS CHAR(3)) = '1  '), EXPR$5 = (CAST($0 AS CHAR(3)) = CAST($0 AS CHAR(5))), EXPR$6 = (CAST($0 AS CHAR(3)) < CAST($0 AS VARCHAR(5))), EXPR$7 = ($0 < '2')] <- #0
+#2 Sink print default_catalog.default_database.sink [s STRING, varchar_eq_literal BOOLEAN, char_eq_varchar BOOLEAN, char_eq_literal BOOLEAN, char_eq_padded_literal BOOLEAN, char3_eq_char5 BOOLEAN, char_lt_varchar BOOLEAN, varchar_lt_literal BOOLEAN] <- #1

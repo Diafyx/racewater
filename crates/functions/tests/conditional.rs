@@ -720,7 +720,8 @@ fn greatest_and_least_reject_what_flink_rejects_or_does_not_check() {
         "cannot compare BOOLEAN with INT",
     );
     assert_eq!(bind_error("LEAST(i, v)").0, ErrorKind::NotSupported);
-    assert_eq!(bind_error("GREATEST(v, 'a')").0, ErrorKind::NotSupported);
+    // Strings of CHAR and VARCHAR compare as main's comparisons do.
+    assert_eq!(type_of("GREATEST(v, 'a')"), SqlType::Varchar(MAX_LENGTH));
     // Every argument is computed.
     fails(
         "GREATEST(CAST(NULL AS INT), 1000 / t)",
@@ -810,7 +811,7 @@ fn in_with_values_flink_would_cast_otherwise_is_not_supported() {
             "{sql}"
         );
     }
-    assert_eq!(bind_error("v IN ('ab')").0, ErrorKind::NotSupported);
+    assert_eq!(type_of("v IN ('ab')"), SqlType::Boolean);
     not_supported("i IN (1, 'a')", "IN of INT and CHAR(1)");
     rejected(
         "b IN (1)",
@@ -871,10 +872,7 @@ fn between_is_two_comparisons() {
         ErrorKind::Invalid,
         "cannot compare BOOLEAN with INT",
     );
-    assert_eq!(
-        bind_error("v BETWEEN 'a' AND 'b'").0,
-        ErrorKind::NotSupported
-    );
+    assert_eq!(type_of("v BETWEEN 'a' AND 'b'"), SqlType::Boolean);
 }
 
 #[test]
@@ -926,10 +924,7 @@ fn is_distinct_from_treats_null_as_a_value() {
         ErrorKind::Invalid,
         "cannot compare BOOLEAN with INT",
     );
-    assert_eq!(
-        bind_error("v IS DISTINCT FROM c").0,
-        ErrorKind::NotSupported
-    );
+    assert_eq!(type_of("v IS DISTINCT FROM c"), SqlType::Boolean);
 }
 
 #[test]
