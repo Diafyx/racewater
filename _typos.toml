@@ -1,5 +1,5 @@
 [files]
-# The float lists are hex digits and Java's output for them.
+# Generated value lists and the Java output for them.
 extend-exclude = [
   "CHANGELOG.md",
   "Cargo.lock",

@@ -135,6 +135,20 @@ fn cases() -> Vec<Case> {
         },
         computed("project_try_cast"),
         computed("project_typeof"),
+        computed("string_case_unicode"),
+        computed("string_concat"),
+        computed("string_length_case"),
+        computed("string_locate_quirks"),
+        computed("string_lower_sigma"),
+        computed("string_overlay"),
+        computed("string_overlay_more"),
+        computed("string_overlay_quirks"),
+        computed("string_search"),
+        computed("string_substring"),
+        computed("string_substring_quirks"),
+        computed("string_trim"),
+        computed("string_trim_more"),
+        computed("string_trim_quirks"),
     ]
 }
 
