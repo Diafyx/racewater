@@ -447,9 +447,6 @@ fn racewater_does_not_follow_these_calls_yet() {
         "SHA2(v, -256)",
         "SHA2(v, CAST(256 AS BIGINT))",
         "SHA2(v, 200 + 24)",
-        // HEX of an integer or another type is a math function.
-        "HEX(i)",
-        "HEX(b)",
         // Quoted names are not the built-in functions.
         "`MD5`(v)",
         // Not a hashing function.
@@ -464,7 +461,6 @@ fn racewater_does_not_follow_these_calls_yet() {
         "SHA2 with a constant length that is not a literal: Flink computes it \
          while planning, and what it does then is not checked yet"
     );
-    assert_eq!(bind_error("HEX(i)").1, "the function HEX");
 }
 
 #[test]

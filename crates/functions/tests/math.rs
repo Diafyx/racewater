@@ -598,8 +598,6 @@ fn racewater_does_not_follow_these_calls_yet() {
         "RAND(1)",
         "RAND_INTEGER(10)",
         "uuid()",
-        "HEX(c)",
-        "HEX(v)",
         "ATAN2(m, d)",
         "ATAN2(i, m)",
         "SIGN(t)",

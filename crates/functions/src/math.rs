@@ -256,10 +256,6 @@ fn is_numeric(ty: SqlType) -> bool {
         )
 }
 
-fn is_string(ty: SqlType) -> bool {
-    matches!(ty, SqlType::Char(_) | SqlType::Varchar(_))
-}
-
 /// The typed call of a math function, or `None` when `name` is not one.
 ///
 /// # Errors
@@ -442,8 +438,6 @@ fn result_type(
         MathFunction::Bin | MathFunction::Hex => {
             if is_integer(first) {
                 Ok(SqlType::Varchar(MAX_LENGTH))
-            } else if function == MathFunction::Hex && is_string(first) {
-                not_supported("HEX of a string is not supported yet")
             } else {
                 Err(Error::invalid(
                     span,

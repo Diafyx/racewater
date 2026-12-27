@@ -38,7 +38,7 @@ fn computed(name: &'static str) -> Case {
 }
 
 /// The cases that print only computed values.
-const COMPUTED: [&str; 43] = [
+const COMPUTED: [&str; 52] = [
     "arithmetic_integer_types",
     "arithmetic_mixed_types",
     "cast_from_strings",
@@ -59,6 +59,15 @@ const COMPUTED: [&str; 43] = [
     "hash_sha2_column_lengths",
     "hash_sha2_lengths",
     "logic_three_valued",
+    "math_exp_log",
+    "math_float_specials",
+    "math_hyperbolic_angles",
+    "math_integer_edges",
+    "math_inverse_trigonometric",
+    "math_power_sqrt",
+    "math_round_truncate",
+    "math_sqrt",
+    "math_trigonometric",
     "project_case_if_types",
     "project_coalesce_greatest",
     "project_conditional_lazy",
