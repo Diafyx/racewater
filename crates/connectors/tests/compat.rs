@@ -93,23 +93,31 @@ fn cases() -> Vec<Case> {
             columns: vec![("id", DataType::Int32, 0)],
             filtered: true,
         },
+        computed("filter_conditional"),
+        computed("filter_in_list_casts"),
         Case {
             name: "filter_is_null",
             columns: vec![("id", DataType::Int32, 0)],
             filtered: true,
         },
         computed("logic_three_valued"),
+        computed("project_case_if_types"),
         Case {
             name: "project_casts",
             columns: vec![("i", DataType::Int32, 0), ("s", DataType::Utf8, 1)],
             filtered: false,
         },
+        computed("project_coalesce_greatest"),
+        computed("project_conditional_lazy"),
         computed("project_decimal_arithmetic"),
         Case {
             name: "project_division_modulo",
             columns: vec![("i", DataType::Int32, 0)],
             filtered: false,
         },
+        computed("project_float_double_and_in_casts"),
+        computed("project_in_between_distinct"),
+        computed("project_in_list_casts_more"),
         Case {
             name: "project_integer_overflow",
             columns: vec![
@@ -119,6 +127,8 @@ fn cases() -> Vec<Case> {
             ],
             filtered: false,
         },
+        computed("project_try_cast"),
+        computed("project_typeof"),
     ]
 }
 

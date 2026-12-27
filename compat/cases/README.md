@@ -7,6 +7,7 @@ Flink produced for it. racewater must produce the same rows (ADR 0003).
 compat/cases/<name>/
   job.sql       the job: CREATE TABLE statements and one INSERT
   expected.txt  what Flink printed, written by the recorder
+  plan.txt      racewater's plan of the job, or its errors
 ```
 
 ## job.sql
@@ -25,6 +26,15 @@ Never edit this file by hand. It starts with three comment lines: a note,
 the Flink version (`# flink:`) and the image with its digest (`# image:`).
 Then come the rows, as the print sink wrote them, for example
 `+I[1, abc, null]`.
+
+## plan.txt
+
+The planner's output for the job: the text of its plan, or, when racewater
+does not support the job yet, each error as `racewater check` shows it. The
+planner's compat test (`crates/planner/tests/compat.rs`) checks it. It also
+writes the output of every case, and CI uploads those files as the
+`planner-plans` artifact when a test fails. For a new case, or a change that
+plans a case otherwise, check the files and commit them with the change.
 
 ## Comparing
 
