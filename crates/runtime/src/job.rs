@@ -303,20 +303,18 @@ struct Outputs(Vec<mpsc::Sender<Message>>);
 impl Outputs {
     /// Sends `batch` to each output, in turn.
     async fn send(&self, batch: RecordBatch) -> Result<(), TaskEnd> {
-        for output in &self.0 {
-            let message = Message::Batch(batch.clone());
-            output.send(message).await.map_err(|_| TaskEnd::Stopped)?;
-        }
-        Ok(())
+        self.each(|| Message::Batch(batch.clone())).await
     }
 
     /// Tells each output that no batch follows.
     async fn end(&self) -> Result<(), TaskEnd> {
+        self.each(|| Message::End).await
+    }
+
+    /// Sends a message made by `message` to each output, in turn.
+    async fn each(&self, message: impl Fn() -> Message) -> Result<(), TaskEnd> {
         for output in &self.0 {
-            output
-                .send(Message::End)
-                .await
-                .map_err(|_| TaskEnd::Stopped)?;
+            output.send(message()).await.map_err(|_| TaskEnd::Stopped)?;
         }
         Ok(())
     }
