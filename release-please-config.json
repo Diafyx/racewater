@@ -11,6 +11,7 @@
   "packages": {
     ".": {
       "package-name": "racewater",
+      "initial-version": "0.1.0",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         {
