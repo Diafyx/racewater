@@ -10,9 +10,8 @@ use racewater_planner::Planner;
 use racewater_sql::ast::Statement;
 use racewater_sql::{ErrorKind, Location, parse};
 
-/// The error of the one case that racewater does not support yet.
-const COMPARE_CHAR_VARCHAR_ERROR: &str = "STRING = CHAR(1): how Flink compares strings with \
-     trailing spaces of CHAR and VARCHAR is not checked yet";
+/// The case that racewater does not support yet: it calls CHAR_LENGTH.
+const DATAGEN_CHAR_PADDING: &str = "datagen_char_padding";
 
 fn cases() -> Vec<PathBuf> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../compat/cases");
@@ -364,6 +363,94 @@ fn expected(case: &str) -> String {
             ),
         ]
         .concat(),
+        "cast_literal_outside_bmp" => [
+            source("s STRING", &sequence("s", "1", "1")),
+            project(
+                1,
+                &["s = $0"],
+                1,
+                &[
+                    "'\u{1F600}a'",
+                    "'\u{1F600}'",
+                    "CAST('\u{1F600}' AS CHAR(3))",
+                    "CAST('\u{1F600}\u{1F600}' AS CHAR(3))",
+                    "CAST('\u{1F600}ab' AS VARCHAR(2))",
+                    "('\u{1F600}' = '\u{1F600}')",
+                ],
+            ),
+            sink(
+                2,
+                "s STRING, as_written CHAR(3), same_length CHAR(2), one_longer CHAR(3), \
+                 two_to_char3 CHAR(3), cut_to_varchar2 VARCHAR(2), same_length_eq_literal BOOLEAN",
+            ),
+        ]
+        .concat(),
+        "compare_char_varchar" => [
+            source("s STRING", &sequence("s", "1", "3")),
+            project(
+                1,
+                &["s = $0"],
+                1,
+                &[
+                    "($0 = '1')",
+                    "(CAST($0 AS CHAR(3)) = $0)",
+                    "(CAST($0 AS CHAR(3)) = '1')",
+                    "(CAST($0 AS CHAR(3)) = '1  ')",
+                    "(CAST($0 AS CHAR(3)) = CAST($0 AS CHAR(5)))",
+                    "(CAST($0 AS CHAR(3)) < CAST($0 AS VARCHAR(5)))",
+                    "($0 < '2')",
+                ],
+            ),
+            sink(
+                2,
+                &format!(
+                    "s STRING, {}",
+                    booleans(&[
+                        "varchar_eq_literal",
+                        "char_eq_varchar",
+                        "char_eq_literal",
+                        "char_eq_padded_literal",
+                        "char3_eq_char5",
+                        "char_lt_varchar",
+                        "varchar_lt_literal",
+                    ])
+                ),
+            ),
+        ]
+        .concat(),
+        "compare_char_varchar_more" => [
+            source("s STRING", &sequence("s", "1", "3")),
+            project(
+                1,
+                &["s = $0"],
+                1,
+                &[
+                    "(CAST($0 AS CHAR(3)) <> $0)",
+                    "($0 <> '1')",
+                    "(CAST($0 AS CHAR(3)) > $0)",
+                    "($0 <= CAST($0 AS CHAR(3)))",
+                    "($0 >= CAST($0 AS CHAR(3)))",
+                    "(CAST($0 AS CHAR(3)) < CAST($0 AS CHAR(5)))",
+                    "(CAST($0 AS CHAR(3)) >= '1')",
+                ],
+            ),
+            sink(
+                2,
+                &format!(
+                    "s STRING, {}",
+                    booleans(&[
+                        "char_ne_varchar",
+                        "varchar_ne_literal",
+                        "char_gt_varchar",
+                        "varchar_le_char",
+                        "varchar_ge_char",
+                        "char3_lt_char5",
+                        "char3_ge_literal",
+                    ])
+                ),
+            ),
+        ]
+        .concat(),
         "compare_strings_and_booleans" => [
             i_and_s_source(),
             project(
@@ -676,18 +763,18 @@ fn every_case_plans_as_expected() {
     let cases = cases();
     assert_eq!(
         cases.len(),
-        19,
+        22,
         "a case was added or removed: update this test"
     );
     for case in cases {
         let name = name(&case);
         let result = Planner::new().plan_file(&statements(&case));
-        if name == "compare_char_varchar" {
+        if name == DATAGEN_CHAR_PADDING {
             let errors = result.expect_err(&name);
             assert_eq!(errors.len(), 1, "{name}");
             assert_eq!(errors[0].kind(), ErrorKind::NotSupported);
-            assert_eq!(errors[0].span().start, Location::new(29, 3));
-            assert_eq!(errors[0].message(), COMPARE_CHAR_VARCHAR_ERROR);
+            assert_eq!(errors[0].span().start, Location::new(53, 3));
+            assert_eq!(errors[0].message(), "the function CHAR_LENGTH");
             continue;
         }
         let plans = result.unwrap_or_else(|e| panic!("{name}: {e:?}"));
