@@ -466,3 +466,15 @@ fn racewater_does_not_follow_these_calls_yet() {
     );
     assert_eq!(bind_error("HEX(i)").1, "the function HEX");
 }
+
+#[test]
+fn an_argument_that_fails_fails_the_function() {
+    // `i` is 224 in the second row.
+    let sql = "MD5(CAST(10 / (i - 224) AS STRING))";
+    let error = evaluate(&typed(sql), &batch()).expect_err(sql);
+    assert_eq!(error.kind(), EvalErrorKind::JobFails);
+    assert!(
+        error.message().starts_with("integer division by zero"),
+        "{error}"
+    );
+}
